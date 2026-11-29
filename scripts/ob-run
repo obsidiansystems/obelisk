@@ -7,7 +7,7 @@ set -euo pipefail
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   echo "Usage: ob-run [-- CABAL_ARGS...]"
   echo ""
-  echo "  Runs 'cabal run backend' with optimizations disabled and restarts it"
+  echo "  Runs 'cabal run backend:exe:backend' with optimizations disabled and restarts it"
   echo "  whenever .hs, .cabal, or .project files change in backend/, common/,"
   echo "  or frontend/. Disables -O2, -fspecialise, -fexpose-all-unfoldings,"
   echo "  -fspecialise-aggressively, -flate-specialise, and -fcross-module-specialise"
@@ -54,7 +54,7 @@ while true; do
     --ghc-options=-fno-cross-module-specialise
   )
   OBELISK_CROSS_CABAL_ARGS="-O0 ${DEV_GHC_OPTIONS[*]}" \
-    cabal run backend -O0 "${DEV_GHC_OPTIONS[@]}" "$@" &
+    cabal run backend:exe:backend -O0 "${DEV_GHC_OPTIONS[@]}" "$@" &
   PID=$!
 
   # Watch for source file changes.
