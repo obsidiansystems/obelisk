@@ -50,6 +50,7 @@ in {
   imports = [
     (import "${nix-haskell-patches}/js/splitmix" { drivers = [ "haskell-nix" ]; })
     (import "${nix-haskell-patches}/wasm/jsaddle-wasm" { })
+    (import "${nix-haskell-patches}/hls/template-haskell" { })
   ];
 
   options.obelisk = {
