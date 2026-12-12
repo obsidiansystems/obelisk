@@ -10,6 +10,10 @@
 	shallow = true
 [submodule "deps/reflex-dom"]
 	path = deps/reflex-dom
-	url = https://github.com/reflex-frp/reflex-dom.git
-	branch = develop
+	url = ssh://git@github.com/georgefst/reflex-dom.git
+	branch = wasm-ghci-reload
 	shallow = true
+[submodule "deps/reflex-ghci"]
+	path = deps/reflex-ghci
+	url = ssh://git@github.com/georgefst/reflex-ghci
+	branch = fix/external-interpreter-prompt
