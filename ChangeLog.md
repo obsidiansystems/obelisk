@@ -43,6 +43,32 @@ This project's release branch is `master`. This log is written from the perspect
   * `shell.withHoogle = false` takes effect in the haskell.nix driver.
     nixpkgs' hoogle builds the shell's index.
   * Pins: haskell.nix `e39eab3`, nixpkgs `7dcdd87` (nixos-26.05).
+* GHCi TUI prototype...
+* `Obelisk.Frontend.runFrontendReplacing`: `runFrontend` for a page that may
+  already be running the app, which is what a reload in an interactive wasm GHCi
+  session amounts to -- the session lives in the page, so the page is never
+  reloaded. It retires the previous run's network, skips hydration (a page load
+  brings exactly one lot of server-rendered markup) and reuses the configs the
+  first run read out of the document before `removeHTMLConfigs` removed them.
+  `runFrontend` itself is unchanged, and a compiled frontend keeps using it.
+  The skeleton's `frontend/app/Main.hs` gains a `reloadMain` that `ob` submits in
+  place of `main`.
+  * *Breaking change*: `runFrontendWithConfigsAndCurrentRoute` returns
+    reflex-dom's `RunningApp` rather than `()`.
+* `Obelisk.Backend.ghciBackendConfig` adapts a `BackendConfig` for a backend run
+  from a repl: it takes the port as an argument, since a repl has no useful argv
+  for `runWarpWithCommandLineArgs` to read, and boots the page from a wasm GHCi
+  browser-mode session instead of the compiled frontend.
+  * The skeleton's `Backend.hs` promotes `config` to a top-level definition and
+    adds `runWith`, so a repl can start the server with parts of the config
+    replaced. `run = runWith id`, so the compiled backend and `ob-run` behave
+    exactly as before, and an application still carries no dev-only
+    configuration.
+* `scripts/ob-wasm` runs a command against the wasm cross toolchain, with the
+  stub `liblibdl.so` its dynamic linker requires and a separate `--builddir` so
+  that a wasm and a native `cabal` can run at the same time. The dev shell also
+  now carries the `ws` npm package on `NODE_PATH`, which GHCi's browser mode
+  needs.
 
 ## v2.0.0.0 - 2026-10-10
 
