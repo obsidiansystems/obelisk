@@ -1,7 +1,8 @@
 [submodule "deps/nix-haskell"]
 	path = deps/nix-haskell
-	url = https://github.com/reflex-frp/nix-haskell.git
+	url = ssh://git@github.com/georgefst/nix-haskell
 	shallow = true
+	branch = ob-tui-2
 [submodule "deps/style.hs"]
 	path = deps/style.hs
 	url = https://github.com/obsidiansystems/style.hs
