@@ -4,12 +4,20 @@ version: 0.1.0.0
 
 executable ob
     main-is: Main.hs
+    other-modules:
+        Ob.Dev
+        Ob.Dev.TUI
     hs-source-dirs: app
     default-language: GHC2024
     default-extensions:
+        NegativeLiterals
+        LexicalNegation
         BlockArguments
+        DuplicateRecordFields
         LambdaCase
+        MultiWayIf
         NoFieldSelectors
+        OrPatterns
         OverloadedRecordDot
         OverloadedStrings
         PartialTypeSignatures
@@ -35,5 +43,6 @@ executable ob
         reflex-process,
         reflex-vty >= 1.2,
         text,
+        time,
         unix,
         vty,

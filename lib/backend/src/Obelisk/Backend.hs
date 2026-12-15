@@ -53,7 +53,7 @@ import Control.Monad.Except
 #endif
 #endif
 
-import Control.Exception (displayException)
+import Control.Exception (bracket, displayException)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Builder qualified as Builder
@@ -67,6 +67,7 @@ import Data.Kind (Type)
 import Data.Map (Map)
 import Data.Map qualified as Map
 import Data.Maybe (fromMaybe)
+import Data.Streaming.Network (bindPortTCP)
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -88,10 +89,12 @@ import Network.Wai
   , responseFile
   , responseLBS
   )
+import Network.Socket (close, setCloseOnExecIfNeeded, socketPort, withFdSocket)
 import Network.Wai.Handler.Warp qualified as Warp
 import Obelisk.Asset.Serve.Wai (doNotCache, serveAsset)
 import Obelisk.ExecutableConfig.Lookup qualified as Lookup
 import Obelisk.Frontend
+import Obelisk.Ghci qualified as Ghci
 import Obelisk.Route
 import Reflex.Dom.Core hiding (Request, Response)
 import System.Console.GetOpt (ArgDescr (..), ArgOrder (Permute), OptDescr (..), getOpt, usageInfo)
@@ -99,7 +102,7 @@ import System.Directory (doesFileExist, doesPathExist)
 import System.Environment (getArgs, getProgName)
 import System.Exit (die, exitSuccess)
 import System.FilePath ((</>))
-import System.IO (BufferMode (..), hFlush, hSetBuffering, stderr, stdout)
+import System.IO (BufferMode (..), hSetBuffering, stderr, stdout)
 import Text.Read (readMaybe)
 import Web.Cookie (Cookies, parseCookies)
 
@@ -164,7 +167,7 @@ defaultGhcjsWidgets =
 
 -- | Boot the page from a wasm GHCi browser-mode session instead of a compiled
 -- frontend: in place of @all.js@, import @main.js@ from the given dyld origin
--- (e.g. @http:\/\/127.0.0.1:8002@).
+-- (e.g. @http:\/\/127.0.0.1:41234@).
 --
 -- The point of serving the dev page from the backend rather than opening dyld's
 -- own @\/main.html@ is that the app then runs on its own origin, so
@@ -188,32 +191,39 @@ ghciBrowserWidgets dyldOrigin = GhcjsWidgets
 -- running in:
 --
 --   * the port is passed in rather than read from the command line, because
---     inside a repl 'System.Environment.getArgs' is GHCi's own argv;
+--     inside a repl 'System.Environment.getArgs' is GHCi's own argv. @0@ means
+--     any free port, chosen by the OS at bind time, so there is no window in
+--     which another process can take it;
 --   * the page boots from the wasm GHCi browser-mode session at @dyldOrigin@
 --     instead of from the compiled frontend (see 'ghciBrowserWidgets');
---   * @readyMarker@ is printed to stdout right before Warp enters its request
---     loop, via Warp's 'Warp.setBeforeMainLoop'. A repl has no way to hand
---     back a value or run a callback in the process that started it, so a
---     caller watching this session's own stdout (e.g. @ob@'s TUI) is the only
---     channel available;
---     printing a caller-chosen marker there, instead of polling the port from
---     outside, lets it learn the instant the server is actually accepting
---     connections. The marker is the caller's to choose (and to watch for)
---     precisely because this module has no reason to know anything about how
---     or whether it gets used -- 'ob' is only one possible caller.
+--   * readiness is reported (see "Obelisk.Ghci") under @marker@ right before
+--     Warp enters its request loop, via Warp's 'Warp.setBeforeMainLoop', with
+--     the port actually bound, which is how a caller that passed @0@ learns
+--     it. Reporting it, instead of the caller polling the port from outside,
+--     lets it learn the instant the server is actually accepting connections.
 --
 -- The skeleton's @Backend.runWith@ is what applies this, so @ob@ evaluates
 --
--- > Backend.runWith (ghciBackendConfig 8000 "http://127.0.0.1:8002" "obelisk: backend ready")
+-- > Obelisk.Ghci.reportFailure "obelisk:" (Backend.runWith (ghciBackendConfig 0 "http://127.0.0.1:41234" "obelisk:"))
 --
 -- and the application's own entry point carries no dev-only configuration.
 ghciBackendConfig :: Int -> Text -> Text -> BackendConfig frontendRoute -> BackendConfig frontendRoute
-ghciBackendConfig port dyldOrigin readyMarker cfg = cfg
-  { _backendConfig_runApplication = Warp.runSettings $
-      Warp.setBeforeMainLoop (putStrLn (T.unpack readyMarker) >> hFlush stdout) $
-      Warp.setPort port defaultWarpSettings
+ghciBackendConfig port dyldOrigin marker cfg = cfg
+  { _backendConfig_runApplication = \app ->
+      -- What 'Warp.runSettings' does, but binding the socket here so that
+      -- its port is known: Warp's 'Warp.setBeforeMainLoop' is not told it.
+      bracket (bindPortTCP port (Warp.getHost settings)) close $ \sock -> do
+        -- As Warp does, so that processes the app starts don't keep it open.
+        withFdSocket sock setCloseOnExecIfNeeded
+        bound <- socketPort sock
+        Warp.runSettingsSocket
+          (Warp.setBeforeMainLoop (Ghci.report marker $ Ghci.Report_Ready [T.pack $ show bound]) settings)
+          sock
+          app
   , _backendConfig_ghcjsWidgets = ghciBrowserWidgets dyldOrigin
   }
+  where
+    settings = Warp.setPort port defaultWarpSettings
 
 -- | Serve a frontend, which must be the same frontend that Obelisk has built and placed in the default location
 -- TODO: The frontend should be provided together with the asset paths so that this isn't so easily breakable; that will probably make this function obsolete
