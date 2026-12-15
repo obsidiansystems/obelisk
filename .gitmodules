@@ -16,4 +16,8 @@
 [submodule "deps/reflex-ghci"]
 	path = deps/reflex-ghci
 	url = ssh://git@github.com/georgefst/reflex-ghci
-	branch = fix/external-interpreter-prompt
+	branch = develop
+[submodule "deps/reflex-vty"]
+	path = deps/reflex-vty
+	url = ssh://git@github.com/georgefst/reflex-vty
+	branch = develop

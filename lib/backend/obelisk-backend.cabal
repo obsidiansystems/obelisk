@@ -61,6 +61,7 @@ library
                  filepath,
                  lens,
                  mtl,
+                 network,
                  obelisk-asset-serve-snap,
                  obelisk-executable-config-inject,
                  obelisk-executable-config-lookup,

@@ -43,14 +43,18 @@ This project's release branch is `master`. This log is written from the perspect
   * *Breaking change*: `runFrontendWithConfigsAndCurrentRoute` returns
     reflex-dom's `RunningApp` rather than `()`.
 * `Obelisk.Backend.ghciBackendConfig` adapts a `BackendConfig` for a backend run
-  from a repl: it takes the port as an argument, since a repl has no useful argv
-  for `runSnapWithCommandLineArgs` to read, and boots the page from a wasm GHCi
-  browser-mode session instead of the compiled frontend.
+  from a repl: it takes the port as an argument (`0` for any free one), since a
+  repl has no useful argv for `runSnapWithCommandLineArgs` to read, boots the
+  page from a wasm GHCi browser-mode session instead of the compiled frontend,
+  and reports readiness with the bound port (see below).
   * The skeleton's `Backend.hs` promotes `config` to a top-level definition and
     adds `runWith`, so a repl can start the server with parts of the config
     replaced. `run = runWith id`, so the compiled backend and `ob-run` behave
     exactly as before, and an application still carries no dev-only
     configuration.
+* `Obelisk.Ghci`: how an app run from a GHCi session reports to whatever drives
+  the session (`ob`), on stdout under a caller-chosen marker: ready, with
+  details such as a port, or failed, with the exception.
 * `scripts/ob-wasm` runs a command against the wasm cross toolchain, with the
   stub `liblibdl.so` its dynamic linker requires and a separate `--builddir` so
   that a wasm and a native `cabal` can run at the same time. The dev shell also
