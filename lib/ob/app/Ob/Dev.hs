@@ -170,15 +170,17 @@ dev groups cfg inp = do
       shutdown
       ( ( proc
             "ob-wasm"
-            [ "cabal"
-            , "repl"
-            , "-fghci-old"
-            , "-frepl"
-            , "--enable-multi-repl"
-            , diagnosticsAsJson
-            , "common"
-            , "frontend"
-            ]
+            ( [ "cabal"
+              , "repl"
+              , "-fghci-old"
+              , "-frepl"
+              , "--enable-multi-repl"
+              , diagnosticsAsJson
+              , "common"
+              , "frontend"
+              ]
+                <> devOptions
+            )
         )
           { env =
               Just $
@@ -228,15 +230,17 @@ dev groups cfg inp = do
               shutdown
               ( proc
                   "cabal"
-                  [ "repl"
-                  , "-fnative" -- as used by ob-repl etc. to stop `Setup.hs` from cross-compiling the frontend on every load
-                  , "-frepl"
-                  , "--enable-multi-repl"
-                  , diagnosticsAsJson
-                  , "common"
-                  , "frontend"
-                  , "lib:backend"
-                  ]
+                  ( [ "repl"
+                    , "-fnative" -- as used by ob-repl etc. to stop `Setup.hs` from cross-compiling the frontend on every load
+                    , "-frepl"
+                    , "--enable-multi-repl"
+                    , diagnosticsAsJson
+                    , "common"
+                    , "frontend"
+                    , "lib:backend"
+                    ]
+                      <> devOptions
+                  )
               )
               -- Maybe we could do something cleaner than building the expression from strings,
               -- e.g.say, a function in the backend library taking just what varies,
@@ -307,6 +311,21 @@ dev groups cfg inp = do
     -- A change of options as far as cabal is concerned, so alternating between `ob` and anything building the same
     -- packages without it (`ob-run`, HLS) reconfigures, and so rebuilds, them each time.
     diagnosticsAsJson = "--ghc-options=-fdiagnostics-as-json"
+    -- Those `ob-repl`, `ob-run` and `ob-watch` pass as DEV_GHC_OPTIONS, overriding any optimisation the project asks for.
+    -- GHCi ignores that anyway, but says so with -Winconsistent-flags, once per package, in plain text even with
+    -- -fdiagnostics-as-json, so that it only ever shows up in the raw output. Already reconfiguring for
+    -- 'diagnosticsAsJson', so these cost no extra rebuild.
+    devOptions =
+      "-O0"
+        : map
+          ("--ghc-options=" <>)
+          [ "-O0"
+          , "-fno-specialise"
+          , "-fno-expose-all-unfoldings"
+          , "-fno-specialise-aggressively"
+          , "-fno-late-specialise"
+          , "-fno-cross-module-specialise"
+          ]
     tagged c ds = Map.fromList [(d, Set.singleton c) | d <- concat $ Map.elems ds]
 
 -- | A line saying where dyld is: @Open http://127.0.0.1:44895/main.html or import … to boot ghci@
