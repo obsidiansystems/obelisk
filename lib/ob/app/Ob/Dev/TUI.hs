@@ -19,7 +19,8 @@ import Ob.Dev
 import Reflex
 import Reflex.Network
 import Reflex.Process.GHCi
-import Reflex.Vty hiding (Input (..))
+import Reflex.Vty hiding (Input (..), Theme, theme)
+import Reflex.Vty qualified as RV
 import System.Directory
 import System.Exit
 import System.FilePath
@@ -64,6 +65,7 @@ tui cfg = do
         char = pressed . V.KChar
     tabNavigation
     view <- foldDyn (const nextView) NormalView (char 'v')
+    theme <- foldDyn (const nextTheme) DefTheme (char 't')
     d <-
       dev
         groups
@@ -76,13 +78,16 @@ tui cfg = do
     let statuses = zipDynWith (,) d.frontend.status d.backend.status
     frame <- spinner $ (\(f, b) -> isBusy f || isBusy b) <$> statuses
 
-    col do
-      grout (fixed 1) $ header (T.pack $ takeFileName cwd) view frame d
-      void . networkView $
-        view <&> \case
-          NormalView -> overview cwd frame inp d
-          DebugView -> transcripts d
-      grout (fixed 1) $ footer view d
+    localTheme (const . current $ getTheme <$> theme) do
+      -- The theme's background, wherever nothing else is drawn
+      fill $ pure ' '
+      col do
+        grout (fixed 1) $ header (T.pack $ takeFileName cwd) view frame d
+        void . networkView $
+          view <&> \case
+            NormalView -> overview cwd frame inp d
+            DebugView -> transcripts d
+        grout (fixed 1) $ footer view (themeName <$> theme) d
     performEvent_ $ liftIO (writeIORef finished True) <$ d.done
     pure d.done
   asked <- readIORef finished
@@ -100,10 +105,11 @@ overview cwd frame inp d = do
 -- | A session's status, in a box coloured to match.
 card :: Widget t m => Text -> Dynamic t Int -> Dynamic t Status -> m ()
 card title frame status = do
+  pal <- palette
   -- Unchanged statuses don't rebuild the detail line, which would restart its timer.
   status' <- holdUniqDyn status
-  panel (pure title) (statusColour <$> status) do
-    grout (fixed 1) . styledText TextAlignment_Left (current $ withBold . fg . statusColour <$> status) . current $
+  panel (pure title) (statusColour <$> pal <*> current status) do
+    grout (fixed 1) . styledText TextAlignment_Left (withBold <$> (statusColour <$> pal <*> current status)) . current $
       zipDynWith
         ( \f s ->
             statusIcon f s
@@ -131,14 +137,14 @@ card title frame status = do
       Waiting WaitingBrowserBootGHCI -> do
         t0 <- liftIO getCurrentTime
         seconds <- count =<< tickLossy 1 t0
-        styledText TextAlignment_Left (pure $ fg dim) . current $ (\n -> "  " <> T.show (n :: Int) <> "s") <$> seconds
+        styledText TextAlignment_Left ((.dim) <$> pal) . current $ (\n -> "  " <> T.show (n :: Int) <> "s") <$> seconds
       Loading (Just p) -> progressBar p
       s ->
         styledText
           TextAlignment_Left
-          ( pure . fg $ case s of
-              Crashed _; Exited (ExitFailure _) -> err
-              _ -> dim
+          ( ffor pal \pl -> case s of
+              Crashed _; Exited (ExitFailure _) -> pl.err
+              _ -> pl.dim
           )
           ( pure $
               "  " <> case s of
@@ -149,23 +155,29 @@ card title frame status = do
                 _ -> ""
           )
 
--- | A gradient-filled bar, à la reflex-vty's progress example.
+-- | A bar, filling up as modules are compiled: in a gradient from the busy colour to the ok one, where the theme has
+-- exact colours for both, or else just the busy one.
 progressBar :: Widget t m => Progress -> m ()
-progressBar p = line . pure $ \w ->
-  let label = render (fg dim) . T.pack $ "  " <> show p._progress_index <> "/" <> show p._progress_total
-      barW = max 1 (w - 2 - V.imageWidth label)
-      filled = round @Double $ fromIntegral barW * fromIntegral p._progress_index / fromIntegral (max 1 p._progress_total)
-      cell i
-        | i < filled = render (fg $ sampleGradient1D grad (fromIntegral i / fromIntegral (max 1 (barW - 1)))) "█"
-        | otherwise = render (fg muted) "░"
-  in V.horizCat $ render def "  " : map cell [0 .. barW - 1] <> [label]
-  where
-    grad = gradient1D [(0, busy), (1, ok)]
+progressBar p = do
+  pal <- palette
+  line $ ffor pal \pl w ->
+    let label = styled pl.dim . T.pack $ "  " <> show p._progress_index <> "/" <> show p._progress_total
+        barW = max 1 (w - 2 - V.imageWidth label)
+        filled = round @Double $ fromIntegral barW * fromIntegral p._progress_index / fromIntegral (max 1 p._progress_total)
+        bar = case (toRGB =<< pl.busy._style_foreground, toRGB =<< pl.ok._style_foreground) of
+          (Just from, Just to) ->
+            let grad = gradient1D [(0, from), (1, to)]
+            in [ styled (withForeground (fromRGB . sampleGradient1D grad $ fromIntegral i / fromIntegral (max 1 (barW - 1))) pl.base) "█"
+               | i <- [0 .. filled - 1]
+               ]
+          _ -> [styled pl.busy (T.replicate filled "█")]
+    in V.horizCat $ [styled pl.base "  "] <> bar <> [styled pl.muted (T.replicate (barW - filled) "░"), label]
 
 -- * Diagnostics
 
 diagnosticsPanel :: Widget t m => FilePath -> Event t V.Event -> Dev t -> m ()
 diagnosticsPanel cwd inp d = do
+  pal <- palette
   let diagnostics = Map.toList <$> d.diagnostics
       n = length <$> diagnostics
       moved = fforMaybe inp \case
@@ -191,8 +203,8 @@ diagnosticsPanel cwd inp d = do
         in "Diagnostics" <> case (errors, length ds - errors) of
              (0, 0) -> ""
              (e, w) -> " · " <> T.intercalate " · " (catMaybes [plural "error" e, plural "warning" w])
-      colour = ffor diagnostics \ds ->
-        if any (isError . fst) ds then err else if null ds then muted else warn
+      colour = ffor2 pal (current diagnostics) \pl ds ->
+        if any (isError . fst) ds then pl.err else if null ds then pl.muted else pl.warn
   let settled = ffor2 d.frontend.status d.backend.status \f b ->
         not $ any (\s -> isBusy s || isWaiting s) [f, b]
       isWaiting = \case
@@ -204,7 +216,7 @@ diagnosticsPanel cwd inp d = do
         grout flex blank
         grout (fixed 1) $
           if done
-            then styledText TextAlignment_Center (pure $ fg ok) (pure "✓ All good")
+            then styledText TextAlignment_Center ((.ok) <$> pal) (pure "✓ All good")
             else blank
         grout flex blank
       (False, _) -> do
@@ -218,12 +230,13 @@ diagnosticsPanel cwd inp d = do
               total <- n
               pure $ max 0 $ min (total - h) (i - h `div` 2)
         void . networkView $ ffor listHeight \h ->
-          for_ [0 .. h - 1] \slot -> grout (fixed 1) . line . current $ do
-            i <- (+ slot) <$> start
-            sel <- selected
-            ds <- diagnostics
+          for_ [0 .. h - 1] \slot -> grout (fixed 1) . line $ do
+            pl <- pal
+            i <- (+ slot) <$> current start
+            sel <- current selected
+            ds <- current diagnostics
             pure case drop i ds of
-              (diag, cs) : _ -> diagnosticRow cwd (i == sel) diag cs
+              (diag, cs) : _ -> diagnosticRow pl cwd (i == sel) diag cs
               [] -> const V.emptyImage
         grout (fixed 1) blank
         grout flex . void . networkView $
@@ -237,19 +250,20 @@ diagnosticsPanel cwd inp d = do
       1 -> Just $ "1 " <> word
       k -> Just $ T.show k <> " " <> word <> "s"
 
-diagnosticRow :: FilePath -> Bool -> Diagnostic -> Set.Set Component -> Int -> V.Image
-diagnosticRow cwd sel diag components w =
+diagnosticRow :: Palette -> FilePath -> Bool -> Diagnostic -> Set.Set Component -> Int -> V.Image
+diagnosticRow pal cwd sel diag components w =
   spansImage w $
     map
       (first' bg)
-      [ (fg (if sel then accent else muted), if sel then "▌" else " ")
-      , severityIcon diag
-      , (fg muted, T.unwords (map abbreviate (toList components)) <> "  ")
-      , (fg dim, location cwd diag <> "  ")
-      , (def, summary diag)
+      [ (if sel then pal.title else pal.muted, if sel then "▌" else " ")
+      , severityIcon pal diag
+      , -- The selection's background may be the same colour as muted and dim text: it is in the default theme
+        (if sel then pal.base else pal.dim, T.unwords (map abbreviate (toList components)) <> "  ")
+      , (pal.dim, location cwd diag <> "  ")
+      , (pal.base, summary diag)
       ]
   where
-    bg s = if sel then withBackground (fromRGB selection) s else s
+    bg s = if sel then pal.selected s else s
     first' f (a, t) = (f a, t)
     abbreviate = \case
       Frontend -> "FE"
@@ -257,30 +271,32 @@ diagnosticRow cwd sel diag components w =
 
 diagnosticDetail :: Widget t m => FilePath -> Diagnostic -> m ()
 diagnosticDetail cwd diag = do
-  grout (fixed 1) . line . pure . flip spansImage $
-    [ severityIcon diag
-    , (withHyperlink ("file://" <> T.pack (maybe "" (._span_file) diag._diagnostic_span)) (fg dim), location cwd diag)
-    ]
-      <> [ (fg muted, "  ")
-         | not (null codeLink)
-         ]
-      <> codeLink
+  pal <- palette
+  grout (fixed 1) . line $ ffor pal \pl ->
+    flip spansImage $
+      [ severityIcon pl diag
+      , (withHyperlink ("file://" <> T.pack (maybe "" (._span_file) diag._diagnostic_span)) pl.dim, location cwd diag)
+      ]
+        <> [ (pl.muted, "  ")
+           | not (null $ codeLink pl)
+           ]
+        <> codeLink pl
   grout flex . row $ do
     grout (fixed 2) blank
     grout flex
-      $ richText (RichTextConfig $ pure V.defAttr) . pure
+      $ richText (RichTextConfig $ (\pl -> applyAttr pl.base V.defAttr) <$> pal) . pure
       $ T.intercalate "\n\n" (diag._diagnostic_message <> map ("Hint: " <>) diag._diagnostic_hints)
   where
-    codeLink =
-      [ (withHyperlink (errorCodeUrl c) (fg accent), "GHC-" <> T.justifyRight 5 '0' (T.show c))
+    codeLink pl =
+      [ (withHyperlink (errorCodeUrl c) pl.link, "GHC-" <> T.justifyRight 5 '0' (T.show c))
       | Just c <- [diag._diagnostic_code]
       ]
-        <> [(fg muted, "  -W" <> f) | f <- take 1 diag._diagnostic_flags]
+        <> [(pl.dim, "  -W" <> f) | f <- take 1 diag._diagnostic_flags]
 
-severityIcon :: Diagnostic -> (Style, Text)
-severityIcon diag
-  | isError diag = (fg err, "✖ ")
-  | otherwise = (fg warn, "▲ ")
+severityIcon :: Palette -> Diagnostic -> (Style, Text)
+severityIcon pal diag
+  | isError diag = (pal.err, "✖ ")
+  | otherwise = (pal.warn, "▲ ")
 
 location :: FilePath -> Diagnostic -> Text
 location cwd diag = case diag._diagnostic_span of
@@ -311,8 +327,9 @@ transcripts d = do
 
 transcript :: Widget t m => Text -> Session t -> m ()
 transcript title s = do
+  pal <- palette
   focused <- focus
-  panel' (pure title) (statusColour <$> s.status) (current $ (\f -> if f then thickBoxStyle else roundedBoxStyle) <$> focused) do
+  panel' (pure title) (statusColour <$> pal <*> current s.status) (current $ (\f -> if f then thickBoxStyle else roundedBoxStyle) <$> focused) do
     -- Measured here, outside 'scrollable', whose content gets a region as tall as it likes
     h <- displayHeight
     inp <- input
@@ -320,7 +337,7 @@ transcript title s = do
           V.EvKey k' [] | k' == k -> Just ()
           _ -> Nothing
         halfPage = max 1 . (`div` 2) <$> current h
-        rows = transcriptRows <$> s.transcript
+        rows = transcriptRows <$> pal <*> current s.transcript
     grout flex . void $
       scrollable
         ScrollableConfig
@@ -343,81 +360,86 @@ transcript title s = do
                   , (+) <$> tag step (pressed V.KRight)
                   ]
               -- No further than shows the end of the widest row
-              maxLeft = zipDynWith (\rs w' -> max 0 $ maximum (0 : map spansWidth rs) - w') rows w
+              maxLeft = (\rs w' -> max 0 $ maximum (0 : map spansWidth rs) - w') <$> rows <*> current w
           -- Columns scrolled sideways, as of the last move: the width may since have grown
-          rec left <- holdDyn 0 $ attachWith (\(m, l) f -> max 0 . min m $ f l) (current $ zipDynWith (,) maxLeft left) moves
+          rec left <- holdDyn 0 $ attachWith (\(m, l) f -> max 0 . min m $ f l) ((,) <$> maxLeft <*> current left) moves
           -- Every row one line tall, even when scrolled past its end: an empty image has no height, so 'V.vertCat'
           -- would close the gap, pulling later rows up, and 'scrollable' would count fewer lines.
           tellImages $
-            ffor3 (current w) (current $ zipDynWith min maxLeft left) (current rows) \w' l rs ->
+            ffor3 (current w) (min <$> maxLeft <*> current left) rows \w' l rs ->
               [V.vertCat $ map (V.resizeHeight 1 . spansImage w' . dropSpans l) rs]
-          pure (() <$ updated rows, ())
+          pure (() <$ updated s.transcript, ())
 
-transcriptRows :: Transcript -> [Spans]
-transcriptRows = concatMap block . Map.elems
+transcriptRows :: Palette -> Transcript -> [Spans]
+transcriptRows pal = concatMap block . Map.elems
   where
     block b =
-      [ [(fg accent, "› "), (withBold (fg accent), fromMaybe "(startup)" b.command)]
+      [ [(pal.dim, "› " <> fromMaybe "(startup)" b.command)]
       ]
-        <> [ [(fg muted, "  … " <> T.show b.dropped <> " earlier lines")]
+        <> [ [(pal.dim, "  … " <> T.show b.dropped <> " earlier lines")]
            | b.dropped > 0
            ]
-        <> [ [(fg muted, "  "), (attr stream, expandTabs l)]
+        <> [ [(pal.base, "  "), (attr stream, expandTabs l)]
            | (stream, l) <- toList b.recent
            ]
     attr = \case
-      Stream_Stdout -> def
-      Stream_Stderr -> fg stderrText
+      Stream_Stdout -> pal.base
+      Stream_Stderr -> pal.warn
 
 -- * Chrome
 
 header :: Widget t m => Text -> Dynamic t View -> Dynamic t Int -> Dev t -> m ()
-header project view frame d = row do
-  grout flex . styledText TextAlignment_Left (pure . withBold $ fg accent) . current $
-    ffor view \v ->
-      (" " <>) . T.intercalate " · " $
-        ["ob", project] <> case v of
-          NormalView -> []
-          DebugView -> ["Debug"]
-  grout flex . styledText TextAlignment_Right (current $ fst <$> overall) . current $ snd <$> overall
-  where
-    overall = do
-      f <- d.frontend.status
-      b <- d.backend.status
-      ds <- d.diagnostics
-      q <- d.quitting
-      i <- frame
-      let errors = length . filter isError $ Map.keys ds
-      pure
-        if
-          | q -> (fg dim, "Quitting…")
-          | errors > 0 -> (withBold (fg err), "✖ " <> T.show errors <> if errors == 1 then " error" else " errors")
-          | isBusy f || isBusy b -> (fg busy, T.singleton (spinnerFrames !! i) <> " Working")
-          | Ready _ <- f, Ready _ <- b -> (withBold (fg ok), "● Ready")
-          | otherwise -> (fg dim, "○ Idle")
-
-footer :: Widget t m => Dynamic t View -> Dev t -> m ()
-footer view d = styledText TextAlignment_Left (current $ (\q -> fg if q then busy else dim) <$> d.quitting) . current $ do
-  v <- view
-  q <- d.quitting
-  pure
-    if q
-      then " Waiting for GHCi to exit · q again to force"
-      else
-        (" " <>) . T.intercalate "  ·  " . map (\(k, what) -> k <> " " <> what) $
-          [("v", "view"), ("q", "quit")] <> case v of
+header project view frame d = do
+  pal <- palette
+  let overall = do
+        pl <- pal
+        f <- current d.frontend.status
+        b <- current d.backend.status
+        ds <- current d.diagnostics
+        q <- current d.quitting
+        i <- current frame
+        let errors = length . filter isError $ Map.keys ds
+        pure
+          if
+            | q -> (pl.dim, "Quitting…")
+            | errors > 0 -> (withBold pl.err, "✖ " <> T.show errors <> if errors == 1 then " error" else " errors")
+            | isBusy f || isBusy b -> (pl.busy, T.singleton (spinnerFrames !! i) <> " Working")
+            | Ready _ <- f, Ready _ <- b -> (withBold pl.ok, "● Ready")
+            | otherwise -> (pl.dim, "○ Idle")
+  row do
+    grout flex . styledText TextAlignment_Left ((.title) <$> pal) . current $
+      ffor view \v ->
+        (" " <>) . T.intercalate " · " $
+          ["ob", project] <> case v of
             NormalView -> []
-            DebugView -> [("r", "reload")]
+            DebugView -> ["Debug"]
+    grout flex $ styledText TextAlignment_Right (fst <$> overall) (snd <$> overall)
+
+footer :: Widget t m => Dynamic t View -> Dynamic t Text -> Dev t -> m ()
+footer view theme d = do
+  pal <- palette
+  styledText TextAlignment_Left (ffor2 pal (current d.quitting) \pl q -> if q then pl.busy else pl.dim) . current $ do
+    v <- view
+    q <- d.quitting
+    t <- theme
+    pure
+      if q
+        then " Waiting for GHCi to exit · q again to force"
+        else
+          (" " <>) . T.intercalate "  ·  " . map (\(k, what) -> k <> " " <> what) $
+            [("v", "view"), ("q", "quit"), ("t", "theme (" <> t <> ")")] <> case v of
+              NormalView -> []
+              DebugView -> [("r", "reload")]
 
 -- | A box with a coloured border and title.
-panel :: Widget t m => Dynamic t Text -> Dynamic t RGB -> m a -> m a
+panel :: Widget t m => Dynamic t Text -> Behavior t Style -> m a -> m a
 panel title colour = panel' title colour (pure roundedBoxStyle)
 
 -- | Like 'panel', in a given style.
-panel' :: Widget t m => Dynamic t Text -> Dynamic t RGB -> Behavior t BoxStyle -> m a -> m a
+panel' :: Widget t m => Dynamic t Text -> Behavior t Style -> Behavior t BoxStyle -> m a -> m a
 panel' title colour style child = do
-  outer <- theme
-  localTheme (\t -> (\c th -> th {_theme_default = withForeground (fromRGB c) def}) <$> current colour <*> t)
+  outer <- RV.theme
+  localTheme (\t -> (\c th -> th {_theme_default = c}) <$> colour <*> t)
     $ boxTitle (pure TextAlignment_Left) style (current $ (\t -> " " <> t <> " ") <$> title)
     $ localTheme (const outer) (col child)
 
@@ -432,8 +454,14 @@ type Spans = [(Style, Text)]
 spansImage :: Int -> Spans -> V.Image
 spansImage _ [] = V.emptyImage
 spansImage w ((s, t) : rest) =
-  let i = render s (takeWidth w t)
+  let i = styled s (takeWidth w t)
   in i V.<|> spansImage (w - V.imageWidth i) rest
+
+-- | Text in a style, with whatever the style leaves out as the terminal's default. Unlike reflex-vty's 'render', which
+-- leaves it to be whatever was drawn just before on the same line, so that text in a theme without a colour for text
+-- takes on the colour of the text to its left.
+styled :: Style -> Text -> V.Image
+styled s = V.text' (applyAttr s V.defAttr)
 
 -- | Styled text, without its first so many columns. A wide character straddling the cut is kept whole.
 dropSpans :: Int -> Spans -> Spans
@@ -467,15 +495,88 @@ spinner active = do
     False -> pure never
   foldDyn (\() i -> (i + 1) `mod` length spinnerFrames) 0 ticks
 
+-- * Theme
+
+-- | Every style the UI uses, from the reflex-vty 'Theme' it's shown in. Each is complete: the theme's styles for
+-- particular things, such as titles, only say how those differ from its default, so they're laid over it.
+data Palette = Palette
+  { base :: Style
+  -- ^ Plain text
+  , title :: Style
+  -- ^ The top bar, commands, and the selected row's marker
+  , link :: Style
+  , ok :: Style
+  , busy :: Style
+  , warn :: Style
+  , err :: Style
+  , dim :: Style
+  -- ^ Secondary text
+  , muted :: Style
+  -- ^ Separators and placeholders
+  , selected :: Style -> Style
+  -- ^ The selected row
+  }
+
+themeToPalette :: RV.Theme -> Palette
+themeToPalette t =
+  Palette
+    { base
+    , title = base `inherit` t._theme_title
+    , link = base `inherit` t._theme_link
+    , ok = base `inherit` t._theme_success
+    , busy = base `inherit` t._theme_info
+    , warn = base `inherit` t._theme_warning
+    , err = base `inherit` t._theme_error
+    , dim = base `inherit` t._theme_muted
+    , muted = base `inherit` t._theme_border
+    , selected = \s -> s `inherit` t._theme_selection
+    }
+  where
+    base = t._theme_default
+
+-- | The palette for the ambient theme.
+palette :: Widget t m => m (Behavior t Palette)
+palette = fmap themeToPalette <$> RV.theme
+
+data Theme
+  = DefTheme
+  | DarkTheme
+  | CharmTheme
+  | DraculaTheme
+  | NordTheme
+  | ZenburnTheme
+  | GruvboxTheme
+  deriving (Bounded, Enum, Eq, Show)
+themeName :: Theme -> Text
+themeName = \case
+  DefTheme -> "default"
+  DarkTheme -> "dark"
+  CharmTheme -> "charm"
+  DraculaTheme -> "dracula"
+  NordTheme -> "nord"
+  ZenburnTheme -> "zenburn"
+  GruvboxTheme -> "gruvbox"
+getTheme :: Theme -> RV.Theme
+getTheme = \case
+  DefTheme -> defTheme
+  DarkTheme -> darkTheme
+  CharmTheme -> charmTheme
+  DraculaTheme -> draculaTheme
+  NordTheme -> nordTheme
+  ZenburnTheme -> zenburnTheme
+  GruvboxTheme -> gruvboxTheme
+nextTheme :: Theme -> Theme
+nextTheme v = if v == maxBound then minBound else succ v
+
 -- * Misc
 
-statusColour :: Status -> RGB
-statusColour = \case
-  Starting _; Loading _; Running; Waiting WaitingBrowserBootGHCI -> busy
-  Exited (ExitFailure _) -> err
-  Waiting _; Exited _ -> dim
-  Failed; Crashed _ -> err
-  Ready _ -> ok
+statusColour :: Palette -> Status -> Style
+statusColour pal = \case
+  Starting _; Loading _; Running; Waiting WaitingBrowserBootGHCI -> pal.busy
+  Exited (ExitFailure _) -> pal.err
+  Waiting _; Exited _ -> pal.dim
+  Failed; Crashed _ -> pal.err
+  Ready _ -> pal.ok
 statusIcon :: Int -> Status -> Text
 statusIcon f = \case
   Starting _; Loading _; Running; Waiting WaitingBrowserBootGHCI -> T.singleton $ spinnerFrames !! f
@@ -484,21 +585,6 @@ statusIcon f = \case
   Failed -> "✖"
   Ready _ -> "●"
   Crashed _ -> "■"
-
-fg :: RGB -> Style
-fg c = withForeground (fromRGB c) def
-
--- Every colour the UI uses.
-accent, ok, busy, warn, err, dim, muted, selection, stderrText :: RGB
-accent = RGB 0 200 230 -- Links, and the top bar
-ok = RGB 80 220 120
-busy = RGB 90 140 255 -- Something in progress
-warn = RGB 250 200 60
-err = RGB 255 90 90
-dim = RGB 140 140 160 -- Secondary text
-muted = RGB 90 90 105 -- Separators and placeholders
-selection = RGB 38 40 52 -- Behind the selected row
-stderrText = RGB 230 160 120
 
 spinnerFrames :: [Char]
 spinnerFrames = "⣾⣽⣻⢿⡿⣟⣯⣷"
