@@ -8,12 +8,15 @@ import Data.Foldable
 import Data.Functor
 import Data.IORef
 import Data.Map qualified as Map
+import Data.Map.Ordered (OMap)
+import Data.Map.Ordered qualified as OMap
 import Data.Maybe
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Zipper (TextAlignment (..), dropWidth, takeWidth, textWidth)
 import Data.Time
+import Data.Traversable
 import Graphics.Vty qualified as V
 import Ob.Dev
 import Reflex
@@ -21,28 +24,36 @@ import Reflex.Network
 import Reflex.Process.GHCi
 import Reflex.Vty hiding (Input (..), Theme, theme)
 import Reflex.Vty qualified as RV
+import Reflex.Vty.Widget.Key
+import Reflex.Vty.Widget.Layout.Spacing
+import Reflex.Vty.Widget.List
+import Reflex.Vty.Widget.Overlay
 import System.Directory
 import System.Exit
 import System.FilePath
 
-type Widget t m =
+-- | What's available everywhere, including at the top, outside any layout.
+type Base t m =
   ( Adjustable t m
   , MonadFix m
   , MonadHold t m
   , MonadIO (Performable m)
   , MonadIO m
+  , MonadNodeId m
   , NotReady t m
   , PerformEvent t m
   , PostBuild t m
   , TriggerEvent t m
+  , HasCursor t m
   , HasDisplayRegion t m
-  , HasFocus t m
   , HasFocusReader t m
   , HasImageWriter t m
   , HasInput t m
-  , HasLayout t m
   , HasTheme t m
   )
+
+-- | What's available within a layout, which the dialogs give their contents.
+type Widget t m = (Base t m, HasFocus t m, HasLayout t m)
 
 data View
   = NormalView
@@ -56,51 +67,162 @@ tui cfg = do
   -- Once it's running, reflex-vty handles SIGINT, SIGTERM and SIGHUP itself, by shutting down just as it does when we
   -- ask it to, so whether we asked is the only way to tell that a signal ended it.
   finished <- newIORef False
-  withProcessGroups \groups -> mainWidget def $ initManager_ do
+  withProcessGroups \groups -> mainWidget def do
     cwd <- liftIO getCurrentDirectory
-    inp <- input
-    let pressed k = fforMaybe inp \case
-          V.EvKey k' [] | k' == k -> Just ()
-          _ -> Nothing
-        char = pressed . V.KChar
-    tabNavigation
-    view <- foldDyn (const nextView) NormalView (char 'v')
-    theme <- foldDyn (const nextTheme) DefTheme (char 't')
-    d <-
-      dev
-        groups
-        cfg
-        Input
-          { -- A fallback for when watching for changes misses something, hence only in the debug view.
-            reload = gate ((== DebugView) <$> current view) (char 'r')
-          , quit = char 'q'
-          }
-    let statuses = zipDynWith (,) d.frontend.status d.backend.status
-    frame <- spinner $ (\(f, b) -> isBusy f || isBusy b) <$> statuses
-
-    localTheme (const . current $ getTheme <$> theme) do
-      -- The theme's background, wherever nothing else is drawn
-      fill $ pure ' '
-      col do
-        grout (fixed 1) $ header (T.pack $ takeFileName cwd) view frame d
-        void . networkView $
-          view <&> \case
-            NormalView -> overview cwd frame inp d
-            DebugView -> transcripts d
-        grout (fixed 1) $ footer view (themeName <$> theme) d
+    rec d <-
+          dev
+            groups
+            cfg
+            Input
+              { reload = onAction Reload actions
+              , quit = leftmost [onAction Quit actions, forced]
+              }
+        view <- foldDyn (const nextView) NormalView (onAction SwitchView actions)
+        theme <- foldDyn (const nextTheme) DefTheme (onAction CycleTheme actions)
+        let bindings = keyMap <$> view <*> theme
+        frame <- spinner $ zipDynWith (\f b -> isBusy f || isBusy b) d.frontend.status d.backend.status
+        (actions, forced) <-
+          localTheme (const . current $ getTheme <$> theme)
+            . quitDialog bindings d
+            . helpDialog bindings
+            $ screen cwd view frame bindings d
     performEvent_ $ liftIO (writeIORef finished True) <$ d.done
     pure d.done
   asked <- readIORef finished
   unless asked $ exitWith $ ExitFailure 1
 
+-- | Everything but the dialogs, reporting the keys pressed.
+screen
+  :: Widget t m
+  => FilePath -> Dynamic t View -> Dynamic t Int -> Dynamic t (KeyMap Action) -> Dev t -> m (Event t Action)
+screen cwd view frame bindings d = do
+  actions <- keyEvents bindings
+  requestFocus $ leftmost [Refocus_Shift 1 <$ onAction NextPane actions, Refocus_Shift -1 <$ onAction PreviousPane actions]
+  -- The theme's background, wherever nothing else is drawn
+  fill $ pure ' '
+  col do
+    grout (fixed 1) $ header (T.pack $ takeFileName cwd) view frame d
+    void . networkView $
+      view <&> \case
+        NormalView -> overview cwd frame bindings d
+        DebugView -> transcripts bindings d
+    grout (fixed 1) $ footer bindings
+  pure actions
+
+-- | What a key can do. Some only apply to the focused pane, which listens for them itself.
+data Action
+  = SwitchView
+  | Help
+  | Quit
+  | CycleTheme
+  | Reload
+  | SelectUp
+  | SelectDown
+  | NextPane
+  | PreviousPane
+  | ScrollLeft
+  | ScrollRight
+  | PageUp
+  | PageDown
+  | ScrollTop
+  | ScrollBottom
+  deriving (Eq, Show)
+
+-- | The keys, as of the view and theme, for dispatch and for help alike.
+keyMap :: View -> Theme -> KeyMap Action
+keyMap view theme =
+  KeyMap
+    [ binding SwitchView [V.KChar 'v'] "view" True
+    , binding Help [V.KChar '?'] "help" True
+    , binding Quit [V.KChar 'q'] "quit" True
+    , binding CycleTheme [V.KChar 't'] ("theme (" <> themeName theme <> ")") True
+    , binding SelectUp [V.KUp, V.KChar 'k'] "up" normal
+    , binding SelectDown [V.KDown, V.KChar 'j'] "down" normal
+    , binding NextPane [V.KChar '\t'] "next pane" debug
+    , binding PreviousPane [V.KBackTab] "previous pane" debug
+    , binding ScrollLeft [V.KLeft] "scroll left" debug
+    , binding ScrollRight [V.KRight] "scroll right" debug
+    , binding PageUp [V.KPageUp] "page up" debug
+    , binding PageDown [V.KPageDown] "page down" debug
+    , binding ScrollTop [V.KHome] "scroll to top" debug
+    , binding ScrollBottom [V.KEnd] "scroll to bottom" debug
+    , binding Reload [V.KChar 'r'] "reload" debug -- A fallback for when watching for changes misses something, hence only in the debug view.
+    ]
+  where
+    normal = view == NormalView
+    debug = view == DebugView
+    binding action ks = KeyBinding action [(k, []) | k <- ks]
+
+-- | Those the footer has room for.
+inFooter :: Action -> Bool
+inFooter = (`elem` [SwitchView, Help, Quit, CycleTheme])
+
+-- | Whenever the given action is.
+onAction :: (Reflex t, Eq a) => a -> Event t a -> Event t ()
+onAction a = void . ffilter (== a)
+
+-- * Dialogs
+
+-- | Every key, in a dialog, which the help key opens, and closes again, as does Escape.
+helpDialog :: Base t m => Dynamic t (KeyMap Action) -> OverlayChild t m (Event t Action) -> m (Event t Action)
+helpDialog bindings background = do
+  pal <- palette
+  rec open <- holdDyn False $ leftmost [True <$ onAction Help actions, False <$ o._overlay_dismissed]
+      o <-
+        dialog
+          (dialogConfig pal size) {_overlayConfig_dismissKeys = closeKeys}
+          (pure " Help ")
+          open
+          background
+          (layoutPadding (pure $ Padding 0 1 0 1) . grout flex $ keyHelp bindings)
+      let actions = o._overlay_background
+  pure actions
+  where
+    -- Just big enough for the help's lines, inside the frame and padding
+    size = ffor bindings \km ->
+      let ls = keyHelpLines km
+      in (4 + maximum (0 : map textWidth ls), 2 + length ls)
+    closeKeys = ffor bindings \km ->
+      KeyMap $ KeyBinding () [(V.KEsc, [])] "close" True : [() <$ b | b <- effectiveBindings km, b._keyBinding_action == Help]
+
+-- | Once asked to quit, a dialog over everything else, as there's nothing left to do but wait for the sessions to
+-- exit, or ask again, to kill them. Reports the keys pressed before then, and when asked again.
+quitDialog
+  :: Base t m
+  => Dynamic t (KeyMap Action) -> Dev t -> OverlayChild t m (Event t Action) -> m (Event t Action, Event t ())
+quitDialog bindings d background = do
+  pal <- palette
+  let quitKeys = (\km -> [b | b <- effectiveBindings km, b._keyBinding_action == Quit]) <$> bindings
+  o <-
+    dialog
+      (dialogConfig pal (pure (48, 4))) {_overlayConfig_dismissKeys = KeyMap . map void <$> quitKeys}
+      (pure " Quitting ")
+      d.quitting
+      background
+      ( styledText TextAlignment_Center ((.busy) <$> pal) . current $
+          ffor quitKeys \bs ->
+            "Waiting for GHCi to exit\n"
+              <> T.intercalate " / " (foldMap (map keyComboText . (._keyBinding_keys)) bs)
+              <> " again to force"
+      )
+  pure (o._overlay_background, () <$ o._overlay_dismissed)
+
+-- | A dialog of a given size, in the middle of the screen.
+dialogConfig :: Reflex t => Behavior t Palette -> Dynamic t (Int, Int) -> OverlayConfig t
+dialogConfig pal size =
+  def
+    { _overlayConfig_size = size
+    , _overlayConfig_panelStyle = Just . (.base) <$> pal
+    }
+
 -- * Overview
 
-overview :: Widget t m => FilePath -> Dynamic t Int -> Event t V.Event -> Dev t -> m ()
-overview cwd frame inp d = do
+overview :: Widget t m => FilePath -> Dynamic t Int -> Dynamic t (KeyMap Action) -> Dev t -> m ()
+overview cwd frame bindings d = do
   grout (fixed 4) $ row do
     grout flex $ card "Frontend" frame d.frontend.status
     grout flex $ card "Backend" frame d.backend.status
-  grout flex $ diagnosticsPanel cwd inp d
+  grout flex $ diagnosticsPanel cwd bindings d
 
 -- | A session's status, in a box coloured to match.
 card :: Widget t m => Text -> Dynamic t Int -> Dynamic t Status -> m ()
@@ -175,29 +297,11 @@ progressBar p = do
 
 -- * Diagnostics
 
-diagnosticsPanel :: Widget t m => FilePath -> Event t V.Event -> Dev t -> m ()
-diagnosticsPanel cwd inp d = do
+diagnosticsPanel :: Widget t m => FilePath -> Dynamic t (KeyMap Action) -> Dev t -> m ()
+diagnosticsPanel cwd bindings d = do
   pal <- palette
   let diagnostics = Map.toList <$> d.diagnostics
       n = length <$> diagnostics
-      moved = fforMaybe inp \case
-        V.EvKey k [] | k `elem` [V.KUp, V.KChar 'k'] -> Just (- 1)
-        V.EvKey k [] | k `elem` [V.KDown, V.KChar 'j'] -> Just (+ 1)
-        _ -> Nothing
-  -- The diagnostic last moved to. Should it go away, the selection moves to where it was in the list.
-  -- A diagnostic is identified by all of it, including its location, so an edit above it that moves it makes it
-  -- a new one, and the selection falls back to its position. There's no principled notion of "the same diagnostic"
-  -- after an edit, so this is good enough for now.
-  rec chosen <-
-        holdDyn Nothing $
-          attachWithMaybe
-            (\(i, ds) f -> if Map.null ds then Nothing else Just . Just . fst $ Map.elemAt (clamp ds (f i)) ds)
-            (current $ zipDynWith (,) selected d.diagnostics)
-            moved
-      let selected = ffor2 chosen d.diagnostics \c ds ->
-            clamp ds $ case c >>= flip Map.lookupGE ds of
-              Just (diag, _) -> Map.findIndex diag ds
-              Nothing -> if isJust c then Map.size ds else 0
   let title = ffor diagnostics \ds ->
         let errors = length $ filter (isError . fst) ds
         in "Diagnostics" <> case (errors, length ds - errors) of
@@ -210,45 +314,72 @@ diagnosticsPanel cwd inp d = do
       isWaiting = \case
         Waiting _ -> True
         _ -> False
-  panel title colour . void . networkView $
-    ffor (zipDynWith (,) (null <$> diagnostics) settled) \case
-      (True, done) -> do
-        grout flex blank
-        grout (fixed 1) $
-          if done
-            then styledText TextAlignment_Center ((.ok) <$> pal) (pure "✓ All good")
-            else blank
-        grout flex blank
-      (False, _) -> do
-        dh <- displayHeight
-        -- List takes up at most half of the diagnostics panel, leaving the rest for the selected one's detail.
-        let listHeight = zipDynWith (\h total -> max 1 $ min total (h `div` 2)) dh n
-            -- First row shown: keeps the selection in view
-            start = do
-              h <- listHeight
-              i <- selected
-              total <- n
-              pure $ max 0 $ min (total - h) (i - h `div` 2)
-        void . networkView $ ffor listHeight \h ->
-          for_ [0 .. h - 1] \slot -> grout (fixed 1) . line $ do
-            pl <- pal
-            i <- (+ slot) <$> current start
-            sel <- current selected
-            ds <- current diagnostics
-            pure case drop i ds of
-              (diag, cs) : _ -> diagnosticRow pl cwd (i == sel) diag cs
-              [] -> const V.emptyImage
-        grout (fixed 1) blank
-        grout flex . void . networkView $
-          ffor (zipDynWith (\i ds -> fst <$> listToMaybe (drop i ds)) selected diagnostics) \case
-            Nothing -> blank
-            Just diag -> diagnosticDetail cwd diag
+  none <- holdUniqDyn $ null <$> diagnostics
+  -- The diagnostic last selected, and where, for the list to select again once it's back, or, should it have gone,
+  -- whichever is in its place. Reloading a file drops its diagnostics until it's compiled again, which can leave none
+  -- at all for a moment, and the list with them, so the list can't keep track of its selection itself.
+  rec remembered <- holdDyn Nothing . fmap Just =<< switchHold never picked
+      picked <- panel title colour . networkView $
+        ffor none \case
+          True -> do
+            grout flex blank
+            grout (fixed 1) . void . networkView $
+              ffor settled \case
+                True -> styledText TextAlignment_Center ((.ok) <$> pal) (pure "✓ All good")
+                False -> blank
+            grout flex blank
+            pure never
+          False -> do
+            pb <- getPostBuild
+            dh <- displayHeight
+            let items = keyed <$> d.diagnostics
+                reselect =
+                  attachWithMaybe
+                    ( \r om -> do
+                        (k, i) <- r
+                        if isJust (OMap.lookup k om) then Just k else fst <$> OMap.elemAt om (min i (OMap.size om - 1))
+                    )
+                    (current remembered)
+                    (leftmost [updated items, tag (current items) pb])
+            -- List takes up at most half of the diagnostics panel, leaving the rest for the selected one's detail.
+            diagList <-
+              grout (fixed $ zipDynWith (\h total -> max 1 $ min total (h `div` 2)) dh n) $
+                selectList (SelectListConfig reselect (listKeys <$> bindings)) items \_ v sel ->
+                  line $ (\pl (diag, cs) s -> diagnosticRow pl cwd s diag cs) <$> pal <*> current v <*> current sel
+            grout (fixed 1) blank
+            selected <-
+              holdUniqDyn $
+                zipDynWith (\k om -> fst <$> (flip OMap.lookup om =<< k)) diagList._selectList_selection items
+            grout flex . void . networkView $
+              ffor selected \case
+                Nothing -> blank
+                Just diag -> diagnosticDetail cwd diag
+            pure . fmapMaybe (\(k, om) -> k >>= \k' -> (k',) <$> OMap.findIndex k' om) $
+              updated (zipDynWith (,) diagList._selectList_selection items)
+  pure ()
   where
-    clamp ds = max 0 . min (Map.size ds - 1)
     plural word = \case
       0 -> Nothing
       1 -> Just $ "1 " <> word
       k -> Just $ T.show k <> " " <> word <> "s"
+    -- Whatever keys select the previous and next diagnostic, as the list's own
+    listKeys km =
+      KeyMap
+        [ c <$ b
+        | b <- effectiveBindings km
+        , Just c <- [case b._keyBinding_action of SelectUp -> Just ListPrevious; SelectDown -> Just ListNext; _ -> Nothing]
+        ]
+
+-- | Diagnostics, keyed so that an edit elsewhere in a diagnostic's file that moves it leaves it the same one, so that
+-- it stays selected: by all of it but its position, and how many before it share that. Should it go away, the
+-- selection moves to the next one that hasn't.
+keyed :: Map.Map Diagnostic (Set.Set Component) -> OMap ((FilePath, Diagnostic), Int) (Diagnostic, Set.Set Component)
+keyed = OMap.fromList . snd . mapAccumL step Map.empty . Map.toList
+  where
+    step seen (diag, cs) =
+      let k = (diagnosticFile diag, diag {_diagnostic_span = Nothing})
+          i = Map.findWithDefault 0 k seen
+      in (Map.insert k (i + 1) seen, ((k, i), (diag, cs)))
 
 diagnosticRow :: Palette -> FilePath -> Bool -> Diagnostic -> Set.Set Component -> Int -> V.Image
 diagnosticRow pal cwd sel diag components w =
@@ -315,36 +446,33 @@ summary = maybe "" (T.strip . T.takeWhile (/= '\n')) . listToMaybe . (._diagnost
 -- * Transcripts
 
 -- | The debug view: each session's recent raw output, stdin and stdout and stderr interleaved, in panes that scroll
--- separately, both down and, for long lines, sideways. Tab, or a click, moves between them.
-transcripts :: Widget t m => Dev t -> m ()
-transcripts d = do
+-- separately, both down and, for long lines, sideways. The keys for those reach only the focused pane.
+transcripts :: Widget t m => Dynamic t (KeyMap Action) -> Dev t -> m ()
+transcripts bindings d = do
   pb <- getPostBuild
   grout flex $ row do
-    (frontend, ()) <- tile' flex $ transcript "Frontend" d.frontend
-    tile flex $ transcript "Backend" d.backend
+    (frontend, ()) <- tile' flex $ transcript bindings "Frontend" d.frontend
+    tile flex $ transcript bindings "Backend" d.backend
     -- Keys only reach the focused pane, so start with one
     requestFocus $ Refocus_Id frontend <$ pb
 
-transcript :: Widget t m => Text -> Session t -> m ()
-transcript title s = do
+transcript :: Widget t m => Dynamic t (KeyMap Action) -> Text -> Session t -> m ()
+transcript bindings title s = do
   pal <- palette
   focused <- focus
   panel' (pure title) (statusColour <$> pal <*> current s.status) (current $ (\f -> if f then thickBoxStyle else roundedBoxStyle) <$> focused) do
     -- Measured here, outside 'scrollable', whose content gets a region as tall as it likes
     h <- displayHeight
-    inp <- input
-    let pressed k = fforMaybe inp \case
-          V.EvKey k' [] | k' == k -> Just ()
-          _ -> Nothing
-        halfPage = max 1 . (`div` 2) <$> current h
+    actions <- keyEvents bindings
+    let halfPage = max 1 . (`div` 2) <$> current h
         rows = transcriptRows <$> pal <*> current s.transcript
     grout flex . void $
       scrollable
         ScrollableConfig
           { _scrollableConfig_scrollBy =
-              leftmost [negate <$> tag halfPage (pressed V.KPageUp), tag halfPage (pressed V.KPageDown)]
+              leftmost [negate <$> tag halfPage (onAction PageUp actions), tag halfPage (onAction PageDown actions)]
           , _scrollableConfig_scrollTo =
-              leftmost [ScrollPos_Top <$ pressed V.KHome, ScrollPos_Bottom <$ pressed V.KEnd]
+              leftmost [ScrollPos_Top <$ onAction ScrollTop actions, ScrollPos_Bottom <$ onAction ScrollBottom actions]
           , _scrollableConfig_startingPosition = ScrollPos_Bottom
           , _scrollableConfig_scrollToBottom = pure $ Just ScrollToBottom_Maintain
           , _scrollableConfig_scrollbarVisibility = ScrollbarAlways
@@ -355,10 +483,14 @@ transcript title s = do
           w <- displayWidth
           let step = max 1 . (`div` 4) <$> current w
               moves =
-                leftmost
-                  [ subtract <$> tag step (pressed V.KLeft)
-                  , (+) <$> tag step (pressed V.KRight)
-                  ]
+                attachWithMaybe
+                  ( \n -> \case
+                      ScrollLeft -> Just $ subtract n
+                      ScrollRight -> Just (+ n)
+                      _ -> Nothing
+                  )
+                  step
+                  actions
               -- No further than shows the end of the widest row
               maxLeft = (\rs w' -> max 0 $ maximum (0 : map spansWidth rs) - w') <$> rows <*> current w
           -- Columns scrolled sideways, as of the last move: the width may since have grown
@@ -415,21 +547,16 @@ header project view frame d = do
             DebugView -> ["Debug"]
     grout flex $ styledText TextAlignment_Right (fst <$> overall) (snd <$> overall)
 
-footer :: Widget t m => Dynamic t View -> Dynamic t Text -> Dev t -> m ()
-footer view theme d = do
+footer :: Widget t m => Dynamic t (KeyMap Action) -> m ()
+footer bindings = do
   pal <- palette
-  styledText TextAlignment_Left (ffor2 pal (current d.quitting) \pl q -> if q then pl.busy else pl.dim) . current $ do
-    v <- view
-    q <- d.quitting
-    t <- theme
-    pure
-      if q
-        then " Waiting for GHCi to exit · q again to force"
-        else
-          (" " <>) . T.intercalate "  ·  " . map (\(k, what) -> k <> " " <> what) $
-            [("v", "view"), ("q", "quit"), ("t", "theme (" <> t <> ")")] <> case v of
-              NormalView -> []
-              DebugView -> [("r", "reload")]
+  styledText TextAlignment_Left ((.dim) <$> pal) . current $
+    ffor bindings \km ->
+      (" " <>) . T.intercalate "  ·  " $
+        [ T.intercalate "/" (map keyComboText b._keyBinding_keys) <> " " <> b._keyBinding_help
+        | b <- effectiveBindings km
+        , inFooter b._keyBinding_action
+        ]
 
 -- | A box with a coloured border and title.
 panel :: Widget t m => Dynamic t Text -> Behavior t Style -> m a -> m a
@@ -487,7 +614,7 @@ line b = do
   tellImages $ ffor2 (current dw) b \w f -> [f w]
 
 -- | Ticks through 'spinnerFrames' while the given 'Dynamic' is 'True'.
-spinner :: Widget t m => Dynamic t Bool -> m (Dynamic t Int)
+spinner :: Base t m => Dynamic t Bool -> m (Dynamic t Int)
 spinner active = do
   t0 <- liftIO getCurrentTime
   ticks <- switchHold never <=< networkView $ ffor active \case
@@ -535,7 +662,7 @@ themeToPalette t =
     base = t._theme_default
 
 -- | The palette for the ambient theme.
-palette :: Widget t m => m (Behavior t Palette)
+palette :: Base t m => m (Behavior t Palette)
 palette = fmap themeToPalette <$> RV.theme
 
 data Theme
