@@ -12,7 +12,7 @@ import Data.Maybe
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Zipper (TextAlignment (..), takeWidth)
+import Data.Text.Zipper (TextAlignment (..), dropWidth, takeWidth, textWidth)
 import Data.Time
 import Graphics.Vty qualified as V
 import Ob.Dev
@@ -299,7 +299,7 @@ summary = maybe "" (T.strip . T.takeWhile (/= '\n')) . listToMaybe . (._diagnost
 -- * Transcripts
 
 -- | The debug view: each session's recent raw output, stdin and stdout and stderr interleaved, in panes that scroll
--- separately. Tab, or a click, moves between them.
+-- separately, both down and, for long lines, sideways. Tab, or a click, moves between them.
 transcripts :: Widget t m => Dev t -> m ()
 transcripts d = do
   pb <- getPostBuild
@@ -336,7 +336,21 @@ transcript title s = do
         -- not just those shown.
         do
           w <- displayWidth
-          tellImages $ ffor2 (current w) (current rows) \w' rs -> [V.vertCat $ map (spansImage w') rs]
+          let step = max 1 . (`div` 4) <$> current w
+              moves =
+                leftmost
+                  [ subtract <$> tag step (pressed V.KLeft)
+                  , (+) <$> tag step (pressed V.KRight)
+                  ]
+              -- No further than shows the end of the widest row
+              maxLeft = zipDynWith (\rs w' -> max 0 $ maximum (0 : map spansWidth rs) - w') rows w
+          -- Columns scrolled sideways, as of the last move: the width may since have grown
+          rec left <- holdDyn 0 $ attachWith (\(m, l) f -> max 0 . min m $ f l) (current $ zipDynWith (,) maxLeft left) moves
+          -- Every row one line tall, even when scrolled past its end: an empty image has no height, so 'V.vertCat'
+          -- would close the gap, pulling later rows up, and 'scrollable' would count fewer lines.
+          tellImages $
+            ffor3 (current w) (current $ zipDynWith min maxLeft left) (current rows) \w' l rs ->
+              [V.vertCat $ map (V.resizeHeight 1 . spansImage w' . dropSpans l) rs]
           pure (() <$ updated rows, ())
 
 transcriptRows :: Transcript -> [Spans]
@@ -348,7 +362,7 @@ transcriptRows = concatMap block . Map.elems
         <> [ [(fg muted, "  … " <> T.show b.dropped <> " earlier lines")]
            | b.dropped > 0
            ]
-        <> [ [(fg muted, "  "), (attr stream, l)]
+        <> [ [(fg muted, "  "), (attr stream, expandTabs l)]
            | (stream, l) <- toList b.recent
            ]
     attr = \case
@@ -420,6 +434,23 @@ spansImage _ [] = V.emptyImage
 spansImage w ((s, t) : rest) =
   let i = render s (takeWidth w t)
   in i V.<|> spansImage (w - V.imageWidth i) rest
+
+-- | Styled text, without its first so many columns. A wide character straddling the cut is kept whole.
+dropSpans :: Int -> Spans -> Spans
+dropSpans n = \case
+  (s, t) : rest | n > 0 -> let tw = textWidth t in if tw <= n then dropSpans (n - tw) rest else (s, dropWidth n t) : rest
+  ss -> ss
+
+spansWidth :: Spans -> Int
+spansWidth = sum . map (textWidth . snd)
+
+-- | Tabs as spaces, up to the next multiple of 8 columns, as a terminal shows them. Vty counts a tab as no columns at
+-- all, but the terminal moves the cursor along for it, pushing the rest of the line out of place. Columns count from
+-- the start of the line as the program wrote it; with no tabs left, the gutter we put before it can be any width.
+expandTabs :: Text -> Text
+expandTabs t = case T.splitOn "\t" t of
+  p : ps@(_ : _) -> foldl' (\acc p' -> acc <> T.replicate (8 - textWidth acc `mod` 8) " " <> p') p ps
+  _ -> t
 
 -- | A line, drawn for the width it's given.
 line :: Widget t m => Behavior t (Int -> V.Image) -> m ()
