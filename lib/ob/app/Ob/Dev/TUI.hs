@@ -4,6 +4,7 @@ module Ob.Dev.TUI (tui) where
 import Control.Monad
 import Control.Monad.Fix
 import Control.Monad.IO.Class
+import Data.ByteString.Char8 qualified as Char8
 import Data.Foldable
 import Data.Functor
 import Data.IORef
@@ -358,23 +359,35 @@ evaluationPanel bindings d = do
               <*> current w
               <*> current d.evaluations
           pure (() <$ updated d.evaluations, ())
-    grout (fixed 1) $ row do
-      grout (fixed 2) $ styledText TextAlignment_Left ((.title) <$> pal) (pure "› ")
-      grout flex do
-        -- Bound keys, such as those to scroll, aren't typed
-        rec (lineActions, value) <-
-              withKeyMap bindings $
-                (._textInput_value) <$> textInput def {_textInputConfig_modify = const TZ.empty <$ entered}
-            let entered = ffilter (not . T.null . T.strip) $ tag (current value) (onAction Submit lineActions)
-        pure (entered, focused)
+    -- As tall as what's typed
+    rec (entered, value) <- grout (fixed $ length . T.splitOn "\n" <$> value) $ row do
+          grout (fixed 2) $ styledText TextAlignment_Left ((.title) <$> pal) (pure "› ")
+          grout flex do
+            -- Bound keys, such as those to scroll, aren't typed
+            rec (lineActions, v) <-
+                  withKeyMap bindings . localInput (fmap plainNewlines) $
+                    (._textInput_value) <$> textInput def {_textInputConfig_modify = const TZ.empty <$ e}
+                let e = ffilter (not . T.null . T.strip) $ tag (current v) (onAction Submit lineActions)
+            pure (e, v)
+    pure (entered, focused)
+  where
+    -- Pasted text may end its lines as terminals do, with a carriage return, before or instead of a line feed
+    plainNewlines = \case
+      V.EvPaste bs ->
+        V.EvPaste
+          . Char8.map (\c -> if c == '\r' then '\n' else c)
+          . Char8.intercalate "\n"
+          . map (\l -> fromMaybe l $ Char8.stripSuffix "\r" l)
+          $ Char8.split '\n' bs
+      ev -> ev
 
 -- | Each evaluation, then what it wrote.
 evaluationRows :: Palette -> Map.Map Int Evaluation -> [Spans]
 evaluationRows pal = foldMap evaluation
   where
     evaluation e =
-      [(pal.title, "› "), (withBold pal.base, e.expression)]
-        : foldMap outputLine e.outputLines
+      commandRows pal.title (withBold pal.base) e.expression
+        <> foldMap outputLine e.outputLines
         <> [ [(pal.dim, "  …")]
            | not e.finished
            ]
@@ -596,8 +609,7 @@ transcriptRows :: Palette -> Transcript -> [Spans]
 transcriptRows pal = concatMap block . Map.elems
   where
     block b =
-      [ [(pal.dim, "› " <> fromMaybe "(startup)" b.command)]
-      ]
+      commandRows pal.dim pal.dim (fromMaybe "(startup)" b.command)
         <> [ [(pal.dim, "  … " <> T.show b.dropped <> " earlier lines")]
            | b.dropped > 0
            ]
@@ -607,6 +619,10 @@ transcriptRows pal = concatMap block . Map.elems
     attr = \case
       Stream_Stdout -> pal.base
       Stream_Stderr -> pal.warn
+
+-- | A command, a row per line, the first after a prompt, and the rest lined up with it.
+commandRows :: Style -> Style -> Text -> [Spans]
+commandRows prompt body = zipWith (\p l -> [(prompt, p), (body, expandTabs l)]) ("› " : repeat "  ") . T.splitOn "\n"
 
 -- * Chrome
 
