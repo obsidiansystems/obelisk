@@ -61,11 +61,11 @@ export OBELISK_CROSS_CABAL_ARGS="-O0 --ghc-options=-O0"
 ```bash
 cabal build backend            # native backend + frontend WASM cross-build
 cabal run backend              # build + serve on http://localhost:8000
-cabal run backend -- --port=8123   # Snap's CLI flags after --
+cabal run backend -- --port=8123   # the backend's flags after --
 ```
 
-- The port comes from Snap's `commandLineConfig` (default 8000); pass any
-  Snap option after `--`.
+- The backend listens on port 8000. Pass `--port` (`-p`) or `--address`
+  (`-b`) after `--`; `--help` lists them.
 - Run from the project root: the backend reads `config/` relative to its
   working directory. A missing `config/` is fine; configs are optional.
 - The frontend target is a flag on `backend`: `wasm` (the default), `js`, or

@@ -94,7 +94,7 @@ A typical obelisk project:
 
 ```
 my-app/
-  backend/             # Snap backend server
+  backend/             # WAI/Warp backend server
   common/              # Shared types and routes
   config/              # Runtime config (common/, frontend/, backend/)
   frontend/            # Reflex-DOM frontend (library + executable)

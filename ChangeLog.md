@@ -4,6 +4,19 @@ This project's release branch is `master`. This log is written from the perspect
 
 ## Unreleased
 
+* **Breaking:** the backend is served with WAI and Warp instead of Snap.
+  Backend route handlers are WAI `Application`s. See the
+  [migration guide](docs/migrating-to-v3.md).
+  * `Obelisk.Backend`: `_backend_run` and `_backendConfig_runApplication`
+    (was `_backendConfig_runSnap`) take `Application`s.
+    `runWarpWithCommandLineArgs` replaces `runSnapWithCommandLineArgs`, and
+    `warpSettingsFromCommandLine` and `defaultWarpSettings` replace
+    `runSnapWithConfig`. `getPageName`, `getRouteWith` and
+    `serveDefaultObeliskApp` work on a WAI `Request`.
+  * The new `obelisk-asset-serve-wai` package replaces
+    `obelisk-asset-serve-snap`. `obelisk-snap-extras` is removed.
+  * The backend takes `--port`, `--address` and `--help`, and no longer
+    Snap's other flags.
 * **Breaking:** the skeleton's `backend`, `common` and `frontend` packages
   no longer list `ApplicativeDo`, `Arrows` and `BlockArguments` in
   `default-extensions`.
