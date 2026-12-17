@@ -188,7 +188,8 @@ onAction a = void . ffilter (== a)
 
 -- * Dialogs
 
--- | Every key, in a dialog, which the help key opens, and closes again, as does Escape.
+-- | Every key, in a dialog, which the help key opens, and closes again, as do Escape and a click outside it, such as on
+-- the help button.
 helpDialog
   :: Base t m => Dynamic t (KeyMap Action) -> OverlayChild t m (Event t Action, a) -> m (Event t Action, a)
 helpDialog bindings background = do
@@ -196,7 +197,7 @@ helpDialog bindings background = do
   rec open <- holdDyn False $ leftmost [True <$ onAction Help (fst o._overlay_background), False <$ o._overlay_dismissed]
       o <-
         dialog
-          (dialogConfig pal size) {_overlayConfig_dismissKeys = closeKeys}
+          (dialogConfig pal size) {_overlayConfig_dismissKeys = closeKeys, _overlayConfig_dismissOnOutsideClick = True}
           (pure " Help ")
           open
           background
