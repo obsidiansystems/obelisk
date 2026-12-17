@@ -15,6 +15,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Zipper (TextAlignment (..), dropWidth, takeWidth, textWidth)
+import Data.Text.Zipper qualified as TZ
 import Data.Time
 import Data.Traversable
 import Graphics.Vty qualified as V
@@ -76,12 +77,13 @@ tui cfg = do
             Input
               { reload = onAction Reload actions
               , quit = leftmost [onAction Quit actions, forced]
+              , evaluate = submitted
               }
         view <- foldDyn (const nextView) NormalView (onAction SwitchView actions)
         theme <- foldDyn (const nextTheme) DefTheme (onAction CycleTheme actions)
-        let bindings = keyMap <$> view <*> theme
+        let bindings = keyMap <$> view <*> theme <*> editing
         frame <- spinner $ zipDynWith (\f b -> isBusy f || isBusy b) d.frontend.status d.backend.status
-        (actions, forced) <-
+        ((actions, (submitted, editing)), forced) <-
           localTheme (const . current $ getTheme <$> theme)
             . quitDialog bindings d
             . helpDialog bindings
@@ -91,23 +93,32 @@ tui cfg = do
   asked <- readIORef finished
   unless asked $ exitWith $ ExitFailure 1
 
--- | Everything but the dialogs, reporting the keys pressed.
+-- | Everything but the dialogs, reporting the keys pressed, the expressions entered, and whether typing one.
 screen
   :: Widget t m
-  => FilePath -> Dynamic t View -> Dynamic t Int -> Dynamic t (KeyMap Action) -> Dev t -> m (Event t Action)
+  => FilePath
+  -> Dynamic t View
+  -> Dynamic t Int
+  -> Dynamic t (KeyMap Action)
+  -> Dev t
+  -> m (Event t Action, (Event t Text, Dynamic t Bool))
 screen cwd view frame bindings d = do
   actions <- keyEvents bindings
   requestFocus $ leftmost [Refocus_Shift 1 <$ onAction NextPane actions, Refocus_Shift -1 <$ onAction PreviousPane actions]
   -- The theme's background, wherever nothing else is drawn
   fill $ pure ' '
-  col do
+  prompt <- col do
     grout (fixed 1) $ header (T.pack $ takeFileName cwd) view frame d
-    void . networkView $
-      view <&> \case
-        NormalView -> overview cwd frame bindings d
-        DebugView -> transcripts bindings d
+    prompt <-
+      networkView $
+        view <&> \case
+          NormalView -> overview cwd frame bindings d
+          DebugView -> (never, pure False) <$ transcripts bindings d
     grout (fixed 1) $ footer bindings
-  pure actions
+    pure prompt
+  submitted <- switchHold never $ fst <$> prompt
+  editing <- join <$> holdDyn (pure False) (snd <$> prompt)
+  pure (actions, (submitted, editing))
 
 -- | What a key can do. Some only apply to the focused pane, which listens for them itself.
 data Action
@@ -126,36 +137,46 @@ data Action
   | PageDown
   | ScrollTop
   | ScrollBottom
+  | Submit
+  | StopEditing
   deriving (Eq, Show)
 
--- | The keys, as of the view and theme, for dispatch and for help alike.
-keyMap :: View -> Theme -> KeyMap Action
-keyMap view theme =
+-- | The keys, as of the view and theme, and whether typing into the REPL, for dispatch and for help alike.
+keyMap :: View -> Theme -> Bool -> KeyMap Action
+keyMap view theme editing =
   KeyMap
-    [ binding SwitchView [V.KChar 'v'] "view" True
-    , binding Help [V.KChar '?'] "help" True
-    , binding Quit [V.KChar 'q'] "quit" True
-    , binding CycleTheme [V.KChar 't'] ("theme (" <> themeName theme <> ")") True
+    [ binding SwitchView [V.KChar 'v'] "view" always
+    , binding Help [V.KChar '?'] "help" always
+    , binding Quit [V.KChar 'q'] "quit" always
+    , binding CycleTheme [V.KChar 't'] ("theme (" <> themeName theme <> ")") always
+    , binding Submit [V.KEnter] "submit" editing
+    , binding StopEditing [V.KEsc] "back" editing
     , binding SelectUp [V.KUp, V.KChar 'k'] "up" normal
     , binding SelectDown [V.KDown, V.KChar 'j'] "down" normal
-    , binding NextPane [V.KChar '\t'] "next pane" debug
-    , binding PreviousPane [V.KBackTab] "previous pane" debug
+    , binding NextPane [V.KChar '\t'] "next pane" True
+    , binding PreviousPane [V.KBackTab] "previous pane" True
     , binding ScrollLeft [V.KLeft] "scroll left" debug
     , binding ScrollRight [V.KRight] "scroll right" debug
-    , binding PageUp [V.KPageUp] "page up" debug
-    , binding PageDown [V.KPageDown] "page down" debug
-    , binding ScrollTop [V.KHome] "scroll to top" debug
-    , binding ScrollBottom [V.KEnd] "scroll to bottom" debug
+    , binding PageUp [V.KPageUp] "page up" scrolling
+    , binding PageDown [V.KPageDown] "page down" scrolling
+    , binding ScrollTop [V.KHome] "scroll to top" scrolling
+    , binding ScrollBottom [V.KEnd] "scroll to bottom" scrolling
     , binding Reload [V.KChar 'r'] "reload" debug -- A fallback for when watching for changes misses something, hence only in the debug view.
     ]
   where
-    normal = view == NormalView
+    -- Any key may be typed into the REPL, so nothing else has one meanwhile. Only the focused pane gets keys, but these
+    -- are listened for at the top, which gets them all, as reflex-vty has no way for the focused pane to have first go at
+    -- a key, leaving the rest to bindings like these.
+    always = not editing
+    normal = view == NormalView && not editing
     debug = view == DebugView
+    -- The panes that scroll: the debug view's, and the REPL, which is only focused while typing into it
+    scrolling = debug || editing
     binding action ks = KeyBinding action [(k, []) | k <- ks]
 
 -- | Those the footer has room for.
 inFooter :: Action -> Bool
-inFooter = (`elem` [SwitchView, Help, Quit, CycleTheme])
+inFooter = (`elem` [SwitchView, Help, Quit, CycleTheme, Submit, StopEditing])
 
 -- | Whenever the given action is.
 onAction :: (Reflex t, Eq a) => a -> Event t a -> Event t ()
@@ -164,10 +185,11 @@ onAction a = void . ffilter (== a)
 -- * Dialogs
 
 -- | Every key, in a dialog, which the help key opens, and closes again, as does Escape.
-helpDialog :: Base t m => Dynamic t (KeyMap Action) -> OverlayChild t m (Event t Action) -> m (Event t Action)
+helpDialog
+  :: Base t m => Dynamic t (KeyMap Action) -> OverlayChild t m (Event t Action, a) -> m (Event t Action, a)
 helpDialog bindings background = do
   pal <- palette
-  rec open <- holdDyn False $ leftmost [True <$ onAction Help actions, False <$ o._overlay_dismissed]
+  rec open <- holdDyn False $ leftmost [True <$ onAction Help (fst o._overlay_background), False <$ o._overlay_dismissed]
       o <-
         dialog
           (dialogConfig pal size) {_overlayConfig_dismissKeys = closeKeys}
@@ -175,8 +197,7 @@ helpDialog bindings background = do
           open
           background
           (layoutPadding (pure $ Padding 0 1 0 1) . grout flex $ keyHelp bindings)
-      let actions = o._overlay_background
-  pure actions
+  pure o._overlay_background
   where
     -- Just big enough for the help's lines, inside the frame and padding
     size = ffor bindings \km ->
@@ -187,9 +208,7 @@ helpDialog bindings background = do
 
 -- | Once asked to quit, a dialog over everything else, as there's nothing left to do but wait for the sessions to
 -- exit, or ask again, to kill them. Reports the keys pressed before then, and when asked again.
-quitDialog
-  :: Base t m
-  => Dynamic t (KeyMap Action) -> Dev t -> OverlayChild t m (Event t Action) -> m (Event t Action, Event t ())
+quitDialog :: Base t m => Dynamic t (KeyMap Action) -> Dev t -> OverlayChild t m a -> m (a, Event t ())
 quitDialog bindings d background = do
   pal <- palette
   let quitKeys = (\km -> [b | b <- effectiveBindings km, b._keyBinding_action == Quit]) <$> bindings
@@ -217,12 +236,24 @@ dialogConfig pal size =
 
 -- * Overview
 
-overview :: Widget t m => FilePath -> Dynamic t Int -> Dynamic t (KeyMap Action) -> Dev t -> m ()
+overview
+  :: Widget t m
+  => FilePath -> Dynamic t Int -> Dynamic t (KeyMap Action) -> Dev t -> m (Event t Text, Dynamic t Bool)
 overview cwd frame bindings d = do
   grout (fixed 4) $ row do
     grout flex $ card "Frontend" frame d.frontend.status
     grout flex $ card "Backend" frame d.backend.status
-  grout flex $ diagnosticsPanel cwd bindings d
+  -- Each half of what's left. Focus starts on the diagnostics, and moves to the REPL to type into it.
+  (diagnosticsId, ()) <- tile' flex $ diagnosticsPanel cwd bindings d
+  prompt <- tile flex $ evaluationPanel bindings d
+  actions <- keyEvents bindings
+  pb <- getPostBuild
+  requestFocus $
+    leftmost
+      [ Refocus_Id diagnosticsId <$ pb
+      , Refocus_Id diagnosticsId <$ onAction StopEditing actions
+      ]
+  pure prompt
 
 -- | A session's status, in a box coloured to match.
 card :: Widget t m => Text -> Dynamic t Int -> Dynamic t Status -> m ()
@@ -295,11 +326,70 @@ progressBar p = do
           _ -> [styled pl.busy (T.replicate filled "█")]
     in V.horizCat $ [styled pl.base "  "] <> bar <> [styled pl.muted (T.replicate (barW - filled) "░"), label]
 
+-- * REPL
+
+-- | Expressions evaluated in the frontend's session, and what came of them, above a line to type more into, reporting
+-- those entered there, and whether typing into it, which is having this focused.
+evaluationPanel :: Widget t m => Dynamic t (KeyMap Action) -> Dev t -> m (Event t Text, Dynamic t Bool)
+evaluationPanel bindings d = do
+  pal <- palette
+  focused <- focus
+  style <- boxStyle
+  panel' (pure "REPL") ((.title) <$> pal) style do
+    h <- displayHeight
+    actions <- keyEvents bindings
+    let halfPage = max 1 . (`div` 2) <$> current h
+    grout flex . void $
+      scrollable
+        ScrollableConfig
+          { _scrollableConfig_scrollBy =
+              leftmost [negate <$> tag halfPage (onAction PageUp actions), tag halfPage (onAction PageDown actions)]
+          , _scrollableConfig_scrollTo =
+              leftmost [ScrollPos_Top <$ onAction ScrollTop actions, ScrollPos_Bottom <$ onAction ScrollBottom actions]
+          , _scrollableConfig_startingPosition = ScrollPos_Bottom
+          , _scrollableConfig_scrollToBottom = pure $ Just ScrollToBottom_Maintain
+          , _scrollableConfig_scrollbarVisibility = ScrollbarAlways
+          }
+        do
+          w <- displayWidth
+          tellImages $
+            (\pl w' es -> [V.vertCat . map (spansImage w') $ evaluationRows pl es])
+              <$> pal
+              <*> current w
+              <*> current d.evaluations
+          pure (() <$ updated d.evaluations, ())
+    grout (fixed 1) $ row do
+      grout (fixed 2) $ styledText TextAlignment_Left ((.title) <$> pal) (pure "› ")
+      grout flex do
+        -- Bound keys, such as those to scroll, aren't typed
+        rec (lineActions, value) <-
+              withKeyMap bindings $
+                (._textInput_value) <$> textInput def {_textInputConfig_modify = const TZ.empty <$ entered}
+            let entered = ffilter (not . T.null . T.strip) $ tag (current value) (onAction Submit lineActions)
+        pure (entered, focused)
+
+-- | Each evaluation, then what it wrote.
+evaluationRows :: Palette -> Map.Map Int Evaluation -> [Spans]
+evaluationRows pal = foldMap evaluation
+  where
+    evaluation e =
+      [(pal.title, "› "), (withBold pal.base, e.expression)]
+        : foldMap outputLine e.outputLines
+        <> [ [(pal.dim, "  …")]
+           | not e.finished
+           ]
+    outputLine = \case
+      EvaluationOutput s l -> [[(pal.base, "  "), (if s == Stream_Stderr then pal.warn else pal.base, expandTabs l)]]
+      EvaluationDiagnostic diag -> case T.lines $ T.intercalate "\n" diag._diagnostic_message of
+        [] -> [[(pal.base, "  "), severityIcon pal diag]]
+        l : ls -> ((pal.base, "  ") : severityIcon pal diag : [(pal.base, l)]) : [[(pal.base, "    "), (pal.base, l')] | l' <- ls]
+
 -- * Diagnostics
 
 diagnosticsPanel :: Widget t m => FilePath -> Dynamic t (KeyMap Action) -> Dev t -> m ()
 diagnosticsPanel cwd bindings d = do
   pal <- palette
+  style <- boxStyle
   let diagnostics = Map.toList <$> d.diagnostics
       n = length <$> diagnostics
   let title = ffor diagnostics \ds ->
@@ -319,7 +409,7 @@ diagnosticsPanel cwd bindings d = do
   -- whichever is in its place. Reloading a file drops its diagnostics until it's compiled again, which can leave none
   -- at all for a moment, and the list with them, so the list can't keep track of its selection itself.
   rec remembered <- holdDyn Nothing . fmap Just =<< switchHold never picked
-      picked <- panel title colour . networkView $
+      picked <- panel' title colour style . networkView $
         ffor none \case
           True -> do
             grout flex blank
@@ -459,8 +549,8 @@ transcripts bindings d = do
 transcript :: Widget t m => Dynamic t (KeyMap Action) -> Text -> Session t -> m ()
 transcript bindings title s = do
   pal <- palette
-  focused <- focus
-  panel' (pure title) (statusColour <$> pal <*> current s.status) (current $ (\f -> if f then thickBoxStyle else roundedBoxStyle) <$> focused) do
+  style <- boxStyle
+  panel' (pure title) (statusColour <$> pal <*> current s.status) style do
     -- Measured here, outside 'scrollable', whose content gets a region as tall as it likes
     h <- displayHeight
     actions <- keyEvents bindings
@@ -561,6 +651,10 @@ footer bindings = do
 -- | A box with a coloured border and title.
 panel :: Widget t m => Dynamic t Text -> Behavior t Style -> m a -> m a
 panel title colour = panel' title colour (pure roundedBoxStyle)
+
+-- | A border to show whether the pane it's in has focus.
+boxStyle :: Widget t m => m (Behavior t BoxStyle)
+boxStyle = current . fmap (\f -> if f then thickBoxStyle else roundedBoxStyle) <$> focus
 
 -- | Like 'panel', in a given style.
 panel' :: Widget t m => Dynamic t Text -> Behavior t Style -> Behavior t BoxStyle -> m a -> m a
