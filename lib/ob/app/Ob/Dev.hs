@@ -62,7 +62,7 @@ data Input t = Input
   , quit :: Event t ()
   -- ^ The first asks the sessions to exit; a second kills them.
   , evaluate :: Event t Text
-  -- ^ An expression, or any other line of GHCi input, for the frontend's session.
+  -- ^ An expression, or any other GHCi input, of one line or several, for the frontend's session.
   }
 
 data Dev t = Dev
@@ -216,9 +216,7 @@ dev groups cfg inp = do
       (pure . unsafeCommand . T.encodeUtf8 $ "Obelisk.Ghci.reportReturn " <> textLiteral reportMarker <> " Main.reloadMain")
       -- It runs in the page, so it's up once it returns.
       (const Nothing)
-      -- HACK: a 'Command' can't contain newlines, so pasted lines are joined into one, which breaks anything
-      -- layout-sensitive
-      (pure . unsafeCommand . T.encodeUtf8 . T.unwords . T.lines <$> inp.evaluate)
+      (pure . ghciInput . T.encodeUtf8 <$> inp.evaluate)
   -- The address of dyld, the frontend's GHCi browser-mode server.
   -- (George) I have an unmerged GHC patch that allows setting a hook for this
   -- in the long run, that would be nicer than string matching on the output.
@@ -427,7 +425,7 @@ run groups reload shutdown ghciProc start whereReady evaluate = do
         [ ffor (_repl_finished r) \is es -> foldl' (flip $ Map.adjust \e -> e {finished = True}) es is
         , ffor (_repl_output r) \ls es -> foldl' (flip evaluationLine) es ls
         , -- Just those asked for, not the app's start expression
-          ffor g._ghci_sent \cs es -> es <> ((\c -> Evaluation (decode $ displayCommand c) mempty False) <$> cs)
+          ffor g._ghci_sent \cs es -> es <> ((\c -> Evaluation (decode $ ghciInputSource c) mempty False) <$> cs)
         ]
 
   let reports = fmapMaybe (listToMaybe . reverse . catMaybes . map (parseReport . lineText) . toList) $ _repl_output r
