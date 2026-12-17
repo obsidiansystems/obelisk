@@ -82,41 +82,44 @@ tui cfg = do
               }
         view <- foldDyn (const nextView) NormalView (onAction SwitchView actions)
         theme <- foldDyn (const nextTheme) DefTheme (onAction CycleTheme actions)
-        let bindings = keyMap <$> view <*> theme <*> editing
+        let bindings = keyMap <$> view <*> editing
         frame <- spinner $ zipDynWith (\f b -> isBusy f || isBusy b) d.frontend.status d.backend.status
         ((actions, (submitted, editing)), forced) <-
           localTheme (const . current $ getTheme <$> theme)
             . quitDialog bindings d
             . helpDialog bindings
-            $ screen cwd view frame bindings d
+            $ screen cwd view theme frame bindings d
     performEvent_ $ liftIO (writeIORef finished True) <$ d.done
     pure d.done
   asked <- readIORef finished
   unless asked $ exitWith $ ExitFailure 1
 
--- | Everything but the dialogs, reporting the keys pressed, the expressions entered, and whether typing one.
+-- | Everything but the dialogs, reporting the keys pressed and footer keys clicked, the expressions entered, and
+-- whether typing one.
 screen
   :: Widget t m
   => FilePath
   -> Dynamic t View
+  -> Dynamic t Theme
   -> Dynamic t Int
   -> Dynamic t (KeyMap Action)
   -> Dev t
   -> m (Event t Action, (Event t Text, Dynamic t Bool))
-screen cwd view frame bindings d = do
-  actions <- keyEvents bindings
-  requestFocus $ leftmost [Refocus_Shift 1 <$ onAction NextPane actions, Refocus_Shift -1 <$ onAction PreviousPane actions]
+screen cwd view theme frame bindings d = do
+  pressed <- keyEvents bindings
   -- The theme's background, wherever nothing else is drawn
   fill $ pure ' '
-  prompt <- col do
-    grout (fixed 1) $ header (T.pack $ takeFileName cwd) view frame d
-    prompt <-
-      networkView $
-        view <&> \case
-          NormalView -> overview cwd frame bindings d
-          DebugView -> (never, pure False) <$ transcripts bindings d
-    grout (fixed 1) $ footer bindings
-    pure prompt
+  rec let actions = leftmost [pressed, clicked]
+      requestFocus $ leftmost [Refocus_Shift 1 <$ onAction NextPane actions, Refocus_Shift -1 <$ onAction PreviousPane actions]
+      (prompt, clicked) <- col do
+        grout (fixed 1) $ header (T.pack $ takeFileName cwd) view frame d
+        p <-
+          networkView $
+            view <&> \case
+              NormalView -> overview cwd frame bindings clicked d
+              DebugView -> (never, pure False) <$ transcripts bindings d
+        c <- grout (fixed 3) $ footer theme bindings
+        pure (p, c)
   submitted <- switchHold never $ fst <$> prompt
   editing <- join <$> holdDyn (pure False) (snd <$> prompt)
   pure (actions, (submitted, editing))
@@ -142,14 +145,14 @@ data Action
   | StopEditing
   deriving (Eq, Show)
 
--- | The keys, as of the view and theme, and whether typing into the REPL, for dispatch and for help alike.
-keyMap :: View -> Theme -> Bool -> KeyMap Action
-keyMap view theme editing =
+-- | The keys, as of the view, and whether typing into the REPL, for dispatch and for help alike.
+keyMap :: View -> Bool -> KeyMap Action
+keyMap view editing =
   KeyMap
     [ binding SwitchView [V.KChar 'v'] "view" always
     , binding Help [V.KChar '?'] "help" always
     , binding Quit [V.KChar 'q'] "quit" always
-    , binding CycleTheme [V.KChar 't'] ("theme (" <> themeName theme <> ")") always
+    , binding CycleTheme [V.KChar 't'] "theme" always
     , binding Submit [V.KEnter] "submit" editing
     , binding StopEditing [V.KEsc] "back" editing
     , binding SelectUp [V.KUp, V.KChar 'k'] "up" normal
@@ -177,7 +180,7 @@ keyMap view theme editing =
 
 -- | Those the footer has room for.
 inFooter :: Action -> Bool
-inFooter = (`elem` [SwitchView, Help, Quit, CycleTheme, Submit, StopEditing])
+inFooter = (`elem` [SwitchView, Help, Quit, Submit, StopEditing])
 
 -- | Whenever the given action is.
 onAction :: (Reflex t, Eq a) => a -> Event t a -> Event t ()
@@ -239,15 +242,20 @@ dialogConfig pal size =
 
 overview
   :: Widget t m
-  => FilePath -> Dynamic t Int -> Dynamic t (KeyMap Action) -> Dev t -> m (Event t Text, Dynamic t Bool)
-overview cwd frame bindings d = do
+  => FilePath
+  -> Dynamic t Int
+  -> Dynamic t (KeyMap Action)
+  -> Event t Action
+  -> Dev t
+  -> m (Event t Text, Dynamic t Bool)
+overview cwd frame bindings clicked d = do
   grout (fixed 4) $ row do
     grout flex $ card "Frontend" frame d.frontend.status
     grout flex $ card "Backend" frame d.backend.status
   -- Each half of what's left. Focus starts on the diagnostics, and moves to the REPL to type into it.
   (diagnosticsId, ()) <- tile' flex $ diagnosticsPanel cwd bindings d
-  prompt <- tile flex $ evaluationPanel bindings d
-  actions <- keyEvents bindings
+  prompt <- tile flex $ evaluationPanel bindings clicked d
+  actions <- leftmost . (: [clicked]) <$> keyEvents bindings
   pb <- getPostBuild
   requestFocus $
     leftmost
@@ -330,9 +338,10 @@ progressBar p = do
 -- * REPL
 
 -- | Expressions evaluated in the frontend's session, and what came of them, above a line to type more into, reporting
--- those entered there, and whether typing into it, which is having this focused.
-evaluationPanel :: Widget t m => Dynamic t (KeyMap Action) -> Dev t -> m (Event t Text, Dynamic t Bool)
-evaluationPanel bindings d = do
+-- those entered there, by a key or by the given clicks, and whether typing into it, which is having this focused.
+evaluationPanel
+  :: Widget t m => Dynamic t (KeyMap Action) -> Event t Action -> Dev t -> m (Event t Text, Dynamic t Bool)
+evaluationPanel bindings clicked d = do
   pal <- palette
   focused <- focus
   style <- boxStyle
@@ -367,7 +376,7 @@ evaluationPanel bindings d = do
             rec (lineActions, v) <-
                   withKeyMap bindings . localInput (fmap plainNewlines) $
                     (._textInput_value) <$> textInput def {_textInputConfig_modify = const TZ.empty <$ e}
-                let e = ffilter (not . T.null . T.strip) $ tag (current v) (onAction Submit lineActions)
+                let e = ffilter (not . T.null . T.strip) $ tag (current v) (onAction Submit $ leftmost [lineActions, clicked])
             pure (e, v)
     pure (entered, focused)
   where
@@ -634,12 +643,10 @@ header project view frame d = do
         f <- current d.frontend.status
         b <- current d.backend.status
         ds <- current d.diagnostics
-        q <- current d.quitting
         i <- current frame
         let errors = length . filter isError $ Map.keys ds
         pure
           if
-            | q -> (pl.dim, "Quitting…")
             | errors > 0 -> (withBold pl.err, "✖ " <> T.show errors <> if errors == 1 then " error" else " errors")
             | isBusy f || isBusy b -> (pl.busy, T.singleton (spinnerFrames !! i) <> " Working")
             | Ready _ <- f, Ready _ <- b -> (withBold pl.ok, "● Ready")
@@ -653,16 +660,32 @@ header project view frame d = do
             DebugView -> ["Debug"]
     grout flex $ styledText TextAlignment_Right (fst <$> overall) (snd <$> overall)
 
-footer :: Widget t m => Dynamic t (KeyMap Action) -> m ()
-footer bindings = do
+-- | The keys most often wanted, each beside a button doing the same, reporting those clicked, and on the right the
+-- theme, unless it's the default.
+footer :: Widget t m => Dynamic t Theme -> Dynamic t (KeyMap Action) -> m (Event t Action)
+footer theme bindings = do
   pal <- palette
-  styledText TextAlignment_Left ((.dim) <$> pal) . current $
-    ffor bindings \km ->
-      (" " <>) . T.intercalate "  ·  " $
-        [ T.intercalate "/" (map keyComboText b._keyBinding_keys) <> " " <> b._keyBinding_help
-        | b <- effectiveBindings km
-        , inFooter b._keyBinding_action
-        ]
+  items <- holdUniqDyn $ ffor bindings \km ->
+    [ (T.intercalate "/" (map keyComboText b._keyBinding_keys), b._keyBinding_help, b._keyBinding_action)
+    | b <- effectiveBindings km
+    , inFooter b._keyBinding_action
+    ]
+  let
+    -- Dim text, level with the buttons' labels
+    label t = grout (fixed $ textWidth <$> t) . col $ do
+      grout (fixed 1) blank
+      grout (fixed 1) $ styledText TextAlignment_Left ((.dim) <$> pal) (current t)
+    item i (ks, help, action) = do
+      label . pure $ (if i == 0 then " " else "  ") <> ks <> " "
+      -- Never focused, so that keys, such as Enter, don't press it
+      fmap (action <$) . localFocus (const $ pure False) . grout (fixed . pure $ textWidth help + 4) $
+        localTheme (\t -> (\s th -> th {_theme_default = s}) . (.button) <$> pal <*> t) $
+          textButtonStatic def {_buttonConfig_boxStyle = pure roundedBoxStyle} help
+    themeLabel t = if t == DefTheme then "" else themeName t <> " "
+  row do
+    clicked <- grout flex . row . networkView $ ffor items \is -> leftmost <$> zipWithM item [0 :: Int ..] is
+    label $ themeLabel <$> theme
+    switchHold never clicked
 
 -- | A box with a coloured border and title.
 panel :: Widget t m => Dynamic t Text -> Behavior t Style -> m a -> m a
@@ -750,6 +773,8 @@ data Palette = Palette
   -- ^ Secondary text
   , muted :: Style
   -- ^ Separators and placeholders
+  , button :: Style
+  -- ^ What may be clicked
   , selected :: Style -> Style
   -- ^ The selected row
   }
@@ -766,6 +791,7 @@ themeToPalette t =
     , err = base `inherit` t._theme_error
     , dim = base `inherit` t._theme_muted
     , muted = base `inherit` t._theme_border
+    , button = base `inherit` t._theme_buttonUnfocused
     , selected = \s -> s `inherit` t._theme_selection
     }
   where
