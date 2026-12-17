@@ -74,6 +74,7 @@ in rec {
   source-repository-packages = {
     obelisk-asset-manifest = src + "/lib/asset/manifest";
     obelisk-asset-serve-snap = src + "/lib/asset/serve-snap";
+    obelisk-asset-serve-wai = src + "/lib/asset/serve-wai";
     obelisk-backend = src + "/lib/backend";
     obelisk-executable-config-inject = src + "/lib/executable-config/inject";
     obelisk-executable-config-lookup = src + "/lib/executable-config/lookup";

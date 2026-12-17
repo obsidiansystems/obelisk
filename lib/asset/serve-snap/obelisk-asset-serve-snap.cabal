@@ -63,13 +63,15 @@ library
     , filepath
     , snap
     , snap-core
+    , obelisk-asset-serve-wai
     , obelisk-snap-extras
     , text
     , transformers
     , unix-compat
   exposed-modules:
-      Obelisk.Asset.Accept
       Obelisk.Asset.Serve.Snap
+  reexported-modules:
+      Obelisk.Asset.Accept
 
   other-extensions: TemplateHaskell
   ghc-options:
