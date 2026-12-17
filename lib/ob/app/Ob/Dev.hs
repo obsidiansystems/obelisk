@@ -11,6 +11,8 @@ module Ob.Dev
   , WaitingReason (..)
   , Transcript
   , Block (..)
+  , Evaluation (..)
+  , EvaluationLine (..)
   , dev
   , isBusy
   ) where
@@ -59,6 +61,8 @@ data Input t = Input
   { reload :: Event t ()
   , quit :: Event t ()
   -- ^ The first asks the sessions to exit; a second kills them.
+  , evaluate :: Event t Text
+  -- ^ An expression, or any other line of GHCi input, for the frontend's session.
   }
 
 data Dev t = Dev
@@ -68,6 +72,8 @@ data Dev t = Dev
   -- ^ Both sessions' diagnostics, with those they share (from the modules both
   -- load) merged, ordered errors first.
   , quitting :: Dynamic t Bool
+  , evaluations :: Dynamic t (Map Int Evaluation)
+  -- ^ Every one asked for, by command index (see 'Repl').
   , done :: Event t ()
   -- ^ Both sessions have exited.
   }
@@ -121,6 +127,20 @@ data Block = Block
   , dropped :: Int
   -- ^ How many earlier lines aren't kept.
   }
+  deriving (Eq, Show)
+
+-- | An expression evaluated at the user's request, and what has come of it so far.
+data Evaluation = Evaluation
+  { expression :: Text
+  , outputLines :: Seq EvaluationLine
+  , finished :: Bool
+  }
+  deriving (Eq, Show)
+
+data EvaluationLine
+  = EvaluationOutput Stream Text
+  | -- | Written as JSON, given @-fdiagnostics-as-json@, which isn't much use to read.
+    EvaluationDiagnostic Diagnostic
   deriving (Eq, Show)
 
 data Report
@@ -196,6 +216,9 @@ dev groups cfg inp = do
       (pure . unsafeCommand . T.encodeUtf8 $ "Obelisk.Ghci.reportReturn " <> textLiteral reportMarker <> " Main.reloadMain")
       -- It runs in the page, so it's up once it returns.
       (const Nothing)
+      -- HACK: a 'Command' can't contain newlines, so pasted lines are joined into one, which breaks anything
+      -- layout-sensitive
+      (pure . unsafeCommand . T.encodeUtf8 . T.unwords . T.lines <$> inp.evaluate)
   -- The address of dyld, the frontend's GHCi browser-mode server.
   -- (George) I have an unmerged GHC patch that allows setting a hook for this
   -- in the long run, that would be nicer than string matching on the output.
@@ -215,6 +238,7 @@ dev groups cfg inp = do
                 , diagnostics = constDyn mempty
                 , transcript = constDyn mempty
                 }
+          , evaluations = constDyn mempty
           , output = never
           , ready = never
           , -- Never started, so nothing to wait for once the user asks to exit.
@@ -259,6 +283,7 @@ dev groups cfg inp = do
               )
               -- Reports the port it's bound
               (fmap ("http://localhost:" <>) . listToMaybe)
+              never
       let backendRun = flattenRun backendRunDyn
           url = ffor backendRun.session.status \case
             Ready u -> u
@@ -305,6 +330,7 @@ dev groups cfg inp = do
             frontendSession.diagnostics
             backendRun.session.diagnostics
       , quitting = (> 0) <$> quitCount
+      , evaluations = frontendRun.evaluations
       , done = finished
       }
   where
@@ -338,6 +364,7 @@ dyldBanner l = do
 
 data Run t = Run
   { session :: Session t
+  , evaluations :: Dynamic t (Map Int Evaluation)
   , output :: Event t (NonEmpty Line)
   , ready :: Event t [Text]
   -- ^ The app has reported it's ready, with these details
@@ -353,6 +380,7 @@ flattenRun r =
           , diagnostics = r >>= (.session.diagnostics)
           , transcript = r >>= (.session.transcript)
           }
+    , evaluations = r >>= (.evaluations)
     , output = switchDyn $ (.output) <$> r
     , ready = switchDyn $ (.ready) <$> r
     , exited = switchDyn $ (.exited) <$> r
@@ -372,8 +400,10 @@ run
   -- ^ Starts the app, as of each successful load, reporting how it's doing (see "Obelisk.Ghci")
   -> ([Text] -> Maybe Text)
   -- ^ Where the app is, from the details it reports when ready
+  -> Event t [Command]
+  -- ^ To evaluate at the user's request
   -> m (Run t)
-run groups reload shutdown ghciProc start whereReady = do
+run groups reload shutdown ghciProc start whereReady evaluate = do
   g <-
     ghciWatchIgnoring
       ( \dir path ->
@@ -385,12 +415,44 @@ run groups reload shutdown ghciProc start whereReady = do
       groups
       ghciProc
       (Just <$> start)
+      evaluate
       reload
       shutdown
   let r = g._ghci_repl
 
+  evaluations <-
+    foldDyn ($) mempty $
+      mergeWith
+        (.)
+        [ ffor (_repl_finished r) \is es -> foldl' (flip $ Map.adjust \e -> e {finished = True}) es is
+        , ffor (_repl_output r) \ls es -> foldl' (flip evaluationLine) es ls
+        , -- Just those asked for, not the app's start expression
+          ffor g._ghci_sent \cs es -> es <> ((\c -> Evaluation (decode $ displayCommand c) mempty False) <$> cs)
+        ]
+
   let reports = fmapMaybe (listToMaybe . reverse . catMaybes . map (parseReport . lineText) . toList) $ _repl_output r
       loading = ffilter (\case Activity_Loading _ -> True; _ -> False) . updated $ _ghci_activity g
+  -- What the latest start expression reported, such as that it doesn't compile, until it's to be evaluated again
+  startDiagnostics <-
+    holdDyn [] $
+      leftmost
+        [ [] <$ loading
+        , attachWithMaybe
+            (\us es -> fmap (._evaluated_diagnostics) . listToMaybe . reverse $ NE.filter (\e -> not $ Map.member e._evaluated_index us) es)
+            (current evaluations)
+            (_ghci_evaluated g)
+        ]
+  let -- Of those at the prompt, only the start expression's are the app's: the user's are in their evaluations
+      diagnostics =
+        zipDynWith
+          ( \ds fromStart ->
+              Map.unionWith
+                (<>)
+                (Map.filterWithKey (\f _ -> isSourceFile f) ds)
+                (Map.fromListWith (flip (<>)) [(diagnosticFile d, [d]) | d <- fromStart, not . isSourceFile $ diagnosticFile d])
+          )
+          (_ghci_diagnostics g)
+          startDiagnostics
   -- How the app last said it was doing, since it was last restarted (by a load)
   latestReport <- holdDyn Nothing $ leftmost [Just <$> reports, Nothing <$ loading]
   latestLine <- holdDyn Nothing $ Just . lineText . NE.last <$> _repl_output r
@@ -405,7 +467,7 @@ run groups reload shutdown ghciProc start whereReady = do
           _ -> do
             l <- lastLoad
             -- The expression that starts the app didn't compile
-            startFailed <- any (any isError) . Map.filterWithKey (\f _ -> f == "<interactive>") <$> _ghci_diagnostics g
+            startFailed <- any isError <$> startDiagnostics
             latestReport <&> \case
               _ | l == Just LoadResult_Failed || startFailed -> Failed
               Just (ReportReady details) -> Ready $ whereReady details
@@ -427,9 +489,10 @@ run groups reload shutdown ghciProc start whereReady = do
       { session =
           Session
             { status = status'
-            , diagnostics = _ghci_diagnostics g
+            , diagnostics
             , transcript
             }
+      , evaluations
       , output = _repl_output r
       , ready = fforMaybe reports \case
           ReportReady details -> Just details
@@ -437,6 +500,13 @@ run groups reload shutdown ghciProc start whereReady = do
       , exited = _repl_exited r
       }
   where
+    evaluationLine l = flip Map.adjust l._line_command \e ->
+      e
+        { outputLines =
+            e.outputLines Seq.|> case l._line_stream of
+              Stream_Stderr | Just d <- parseDiagnostic l._line_text -> EvaluationDiagnostic d
+              s -> EvaluationOutput s $ lineText l
+        }
     addLine l = Map.alter (Just . add . fromMaybe (Block Nothing mempty 0)) l._line_command
       where
         add b =
