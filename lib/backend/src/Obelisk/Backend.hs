@@ -1,5 +1,3 @@
-{-# OPTIONS_GHC -fno-warn-orphans #-}
-
 module Obelisk.Backend
   ( Backend (..)
   , BackendConfig (..)
@@ -10,6 +8,11 @@ module Obelisk.Backend
     -- * Running a backend
   , runBackend
   , runBackendWith
+
+    -- * Running the web server
+  , runWarpWithCommandLineArgs
+  , warpSettingsFromCommandLine
+  , defaultWarpSettings
 
     -- * Configuration of backend
   , GhcjsWidgets (..)
@@ -30,8 +33,6 @@ module Obelisk.Backend
   , Default (def)
   , getPageName
   , getRouteWith
-  , runSnapWithCommandLineArgs
-  , runSnapWithConfig
   , serveDefaultObeliskApp
   , prettifyOutput
   , staticRenderContentType
@@ -45,61 +46,70 @@ import Data.Monoid ((<>))
 #endif
 #if __GLASGOW_HASKELL__ >= 906
 import Control.Monad
-import Control.Monad.IO.Class (MonadIO (liftIO))
 #else
 import Control.Monad.Except
 #endif
 #endif
 
+import Control.Exception (displayException)
 import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
+import Data.ByteString.Builder qualified as Builder
 import Data.ByteString.Char8 qualified as BSC8
 import Data.Default (Default (..))
 import Data.Dependent.Sum
+import Data.Either (partitionEithers)
 import Data.Foldable (for_)
 import Data.Functor.Identity
 import Data.Kind (Type)
 import Data.Map (Map)
 import Data.Map qualified as Map
+import Data.Maybe (fromMaybe)
+import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Time (defaultTimeLocale, formatTime, getZonedTime)
 import GHC.Generics (Generic)
-import Obelisk.Asset.Serve.Snap (serveAsset)
+import Network.HTTP.Types (Status, hContentType, hCookie, status200, status404, statusCode)
+import Network.Wai
+  ( Application
+  , Request
+  , httpVersion
+  , rawPathInfo
+  , rawQueryString
+  , remoteHost
+  , requestHeaderReferer
+  , requestHeaderUserAgent
+  , requestHeaders
+  , requestMethod
+  , responseBuilder
+  , responseFile
+  , responseLBS
+  )
+import Network.Wai.Handler.Warp qualified as Warp
+import Obelisk.Asset.Serve.Wai (doNotCache, serveAsset)
 import Obelisk.ExecutableConfig.Lookup qualified as Lookup
 import Obelisk.Frontend
 import Obelisk.Route
-import Obelisk.Snap.Extras (doNotCache, serveFileIfExistsAs)
-import Reflex.Dom.Core
-import Snap
-  ( Cookie (..)
-  , MonadSnap
-  , Snap
-  , commandLineConfig
-  , defaultConfig
-  , getsRequest
-  , httpServe
-  , modifyResponse
-  , rqCookies
-  , rqPathInfo
-  , rqQueryString
-  , setContentType
-  , setHeader
-  , writeBS
-  , writeText
-  )
-import Snap.Internal.Http.Server.Config (Config (accessLog, errorLog), ConfigLog (ConfigIoLog))
-import System.Directory (doesPathExist)
+import Reflex.Dom.Core hiding (Request, Response)
+import System.Console.GetOpt (ArgDescr (..), ArgOrder (Permute), OptDescr (..), getOpt, usageInfo)
+import System.Directory (doesFileExist, doesPathExist)
+import System.Environment (getArgs, getProgName)
+import System.Exit (die, exitSuccess)
 import System.FilePath ((</>))
 import System.IO (BufferMode (..), hSetBuffering, stderr, stdout)
+import Text.Read (readMaybe)
+import Web.Cookie (Cookies, parseCookies)
 
 data Backend backendRoute frontendRoute = Backend
   { _backend_routeEncoder :: Encoder (Either Text) Identity (R (FullRoute backendRoute frontendRoute)) PageName
-  , _backend_run :: ((R backendRoute -> Snap ()) -> IO ()) -> IO ()
+  , _backend_run :: ((R backendRoute -> Application) -> IO ()) -> IO ()
   }
   deriving (Generic)
 
 data BackendConfig frontendRoute = BackendConfig
-  { _backendConfig_runSnap :: !(Snap () -> IO ())
-  -- ^ Function to run the snap server
+  { _backendConfig_runApplication :: !(Application -> IO ())
+  -- ^ Function to run the web server
   , _backendConfig_staticAssets :: !StaticAssets
   -- ^ Static assets
   , _backendConfig_frontendGhcjsAssets :: !StaticAssets
@@ -153,14 +163,13 @@ defaultGhcjsWidgets =
 -- | Serve a frontend, which must be the same frontend that Obelisk has built and placed in the default location
 -- TODO: The frontend should be provided together with the asset paths so that this isn't so easily breakable; that will probably make this function obsolete
 serveDefaultObeliskApp
-  :: (MonadSnap m, HasCookies m, MonadFail m)
-  => (R appRoute -> Text)
+  :: (R appRoute -> Text)
   -> GhcjsWidgets (FrontendWidgetT (R appRoute) ())
-  -> ([Text] -> m ())
+  -> ([Text] -> Application)
   -> Frontend (R appRoute)
   -> Map Text ByteString
   -> R (ObeliskRoute appRoute)
-  -> m ()
+  -> Application
 serveDefaultObeliskApp urlEnc ghcjsWidgets serveStaticAsset frontend =
   serveObeliskApp urlEnc ghcjsWidgets serveStaticAsset frontendApp
   where
@@ -191,30 +200,109 @@ defaultFrontendGhcjsAssets =
     , _staticAssets_unprocessed = "frontend.jsexe"
     }
 
-runSnapWithConfig :: MonadIO m => Config Snap a -> Snap () -> m ()
-runSnapWithConfig conf a = do
-  let httpConf =
-        conf
-          { accessLog = Just $ ConfigIoLog BSC8.putStrLn
-          , errorLog = Just $ ConfigIoLog BSC8.putStrLn
-          }
-  -- Start the web server
-  liftIO $ httpServe httpConf a
+-- | Run the web server, configured from the command line (see
+-- 'warpSettingsFromCommandLine').
+runWarpWithCommandLineArgs :: Application -> IO ()
+runWarpWithCommandLineArgs app = do
+  settings <- warpSettingsFromCommandLine
+  Warp.runSettings settings app
 
--- Get the web server configuration from the command line
-runSnapWithCommandLineArgs :: MonadIO m => Snap () -> m ()
-runSnapWithCommandLineArgs s =
-  liftIO (commandLineConfig defaultConfig) >>= \c ->
-    runSnapWithConfig c s
+-- | 'defaultWarpSettings' with the address and port given on the command line:
+--
+-- > -p PORT    --port=PORT        port to listen on (default: 8000)
+-- > -b ADDRESS --address=ADDRESS  address to bind to (default: 0.0.0.0)
+-- > -h         --help             show the usage and exit
+--
+-- Prints the usage and exits on an unknown or malformed argument. Customize
+-- the result with Warp's setters, and run it with 'Warp.runSettings'.
+warpSettingsFromCommandLine :: IO Warp.Settings
+warpSettingsFromCommandLine = do
+  args <- getArgs
+  prog <- getProgName
+  let usage = usageInfo ("Usage: " <> prog <> " [OPTION...]") commandLineOptions
+  case getOpt Permute commandLineOptions args of
+    (flags, [], []) -> case partitionEithers flags of
+      ([], options)
+        | CommandLineOption_Help `elem` options -> putStr usage >> exitSuccess
+        | otherwise -> do
+            let (address, port) = foldl' applyOption ("0.0.0.0", 8000) options
+            pure
+              $ Warp.setHost (fromString address)
+              $ Warp.setPort port
+              $ Warp.setBeforeMainLoop (putStrLn $ "Listening on http://" <> address <> ":" <> show port) defaultWarpSettings
+      (errors, _) -> die $ concat errors <> usage
+    (_, extra, errors) -> die $ concat errors <> concatMap (\a -> "unexpected argument: " <> a <> "\n") extra <> usage
+  where
+    applyOption (address, port) = \case
+      CommandLineOption_Port p -> (address, p)
+      CommandLineOption_Address a -> (a, port)
+      CommandLineOption_Help -> (address, port)
 
-getPageName :: MonadSnap m => m PageName
-getPageName = do
-  p <- getsRequest rqPathInfo
-  q <- getsRequest rqQueryString
-  pure $ byteStringsToPageName p q
+data CommandLineOption
+  = CommandLineOption_Port Warp.Port
+  | CommandLineOption_Address String
+  | CommandLineOption_Help
+  deriving (Eq, Show)
 
-getRouteWith :: MonadSnap m => Encoder Identity parse route PageName -> m (parse route)
-getRouteWith e = tryDecode e <$> getPageName
+commandLineOptions :: [OptDescr (Either String CommandLineOption)]
+commandLineOptions =
+  [ Option ['p'] ["port"] (ReqArg parsePort "PORT") "port to listen on (default: 8000)"
+  , Option ['b'] ["address"] (ReqArg (Right . CommandLineOption_Address) "ADDRESS") "address to bind to (default: 0.0.0.0)"
+  , Option ['h'] ["help"] (NoArg $ Right CommandLineOption_Help) "show this help"
+  ]
+  where
+    parsePort s = case readMaybe s of
+      Just p | p >= 0 && p <= 65535 -> Right $ CommandLineOption_Port p
+      _ -> Left $ "invalid port: " <> s <> "\n"
+
+-- | Warp's defaults, listening on port 8000, with an access log and errors
+-- written to stdout.
+defaultWarpSettings :: Warp.Settings
+defaultWarpSettings =
+  Warp.setPort 8000
+    $ Warp.setLogger accessLog
+    $ Warp.setOnException logException Warp.defaultSettings
+  where
+    logException _ e = when (Warp.defaultShouldDisplayException e) $ putStrLn $ displayException e
+
+-- | Log a request in the Combined Log Format, as Snap did.
+accessLog :: Request -> Status -> Maybe Integer -> IO ()
+accessLog req status len = do
+  time <- getZonedTime
+  -- One write per line, so lines from concurrent requests do not interleave
+  BS.hPut stdout $
+    mconcat
+      [ BSC8.pack $ show $ remoteHost req
+      , " - - ["
+      , BSC8.pack $ formatTime defaultTimeLocale "%d/%b/%Y:%H:%M:%S %z" time
+      , "] \""
+      , requestMethod req
+      , " "
+      , rawPathInfo req <> rawQueryString req
+      , " "
+      , BSC8.pack $ show $ httpVersion req
+      , "\" "
+      , BSC8.pack $ show $ statusCode status
+      , " "
+      , maybe "-" (BSC8.pack . show) len
+      , " \""
+      , fromMaybe "-" $ requestHeaderReferer req
+      , "\" \""
+      , fromMaybe "-" $ requestHeaderUserAgent req
+      , "\"\n"
+      ]
+
+-- | The 'PageName' a request asks for.
+getPageName :: Request -> PageName
+getPageName req =
+  -- byteStringsToPageName takes the raw path without its leading "/" and the
+  -- raw query without its "?"
+  byteStringsToPageName (dropPrefix "/" $ rawPathInfo req) (dropPrefix "?" $ rawQueryString req)
+  where
+    dropPrefix p s = fromMaybe s $ BS.stripPrefix p s
+
+getRouteWith :: Encoder Identity parse route PageName -> Request -> parse route
+getRouteWith e = tryDecode e . getPageName
 
 renderAllJsPath :: Encoder Identity Identity (R (FullRoute a b)) PageName -> Text
 renderAllJsPath validFullEncoder =
@@ -235,26 +323,30 @@ frontendAssetsIncludeWasm assets =
     <*> doesPathExist (_staticAssets_processed assets </> "frontend.wasm")
 
 serveObeliskApp
-  :: (MonadSnap m, HasCookies m, MonadFail m)
-  => (R appRoute -> Text)
+  :: (R appRoute -> Text)
   -> GhcjsWidgets (FrontendWidgetT (R appRoute) ())
-  -> ([Text] -> m ())
+  -> ([Text] -> Application)
   -> GhcjsApp (R appRoute)
   -> Map Text ByteString
   -> R (ObeliskRoute appRoute)
-  -> m ()
+  -> Application
 serveObeliskApp urlEnc ghcjsWidgets serveStaticAsset frontendApp config = \case
   ObeliskRoute_App appRouteComponent :=> Identity appRouteRest -> serveGhcjsApp urlEnc ghcjsWidgets frontendApp config $ GhcjsAppRoute_App appRouteComponent :/ appRouteRest
   ObeliskRoute_Resource resComponent :=> Identity resRest -> case resComponent :=> Identity resRest of
     ResourceRoute_Static :=> Identity pathSegments -> serveStaticAsset pathSegments
     ResourceRoute_Ghcjs :=> Identity pathSegments -> serveGhcjsApp urlEnc ghcjsWidgets frontendApp config $ GhcjsAppRoute_Resource :/ pathSegments
-    ResourceRoute_JSaddleWarp :=> Identity _ -> do
+    ResourceRoute_JSaddleWarp :=> Identity _ -> \_ respond -> do
       let msg = "Error: Obelisk.Backend received jsaddle request"
-      liftIO $ putStrLn $ T.unpack msg
-      writeText msg
-    ResourceRoute_Version :=> Identity () -> doNotCache >> serveFileIfExistsAs "text/plain" "version"
+      putStrLn msg
+      respond $ responseLBS status200 [(hContentType, "text/plain; charset=utf-8")] $ fromString msg
+    ResourceRoute_Version :=> Identity () -> \_ respond -> do
+      exists <- doesFileExist "version"
+      respond $
+        if exists
+          then responseFile status200 ((hContentType, "text/plain") : doNotCache) "version" Nothing
+          else responseLBS status404 [(hContentType, "text/plain")] "Not found"
 
-serveStaticAssets :: (MonadSnap m, MonadFail m) => StaticAssets -> [Text] -> m ()
+serveStaticAssets :: StaticAssets -> [Text] -> Application
 serveStaticAssets assets pathSegments = serveAsset (_staticAssets_processed assets) (_staticAssets_unprocessed assets) $ T.unpack $ T.intercalate "/" pathSegments
 
 data StaticAssets = StaticAssets
@@ -272,23 +364,31 @@ staticRenderContentType = "text/html; charset=utf-8"
 
 -- TODO: Don't assume we're being served at "/"
 serveGhcjsApp
-  :: (MonadSnap m, HasCookies m, MonadFail m)
-  => (R appRouteComponent -> Text)
+  :: (R appRouteComponent -> Text)
   -> GhcjsWidgets (FrontendWidgetT (R appRouteComponent) ())
   -> GhcjsApp (R appRouteComponent)
   -> Map Text ByteString
   -> R (GhcjsAppRoute appRouteComponent)
-  -> m ()
+  -> Application
 serveGhcjsApp urlEnc ghcjsWidgets app config = \case
-  GhcjsAppRoute_App appRouteComponent :=> Identity appRouteRest -> do
-    modifyResponse $ setContentType staticRenderContentType
-    modifyResponse $ setHeader "Cache-Control" "no-store private"
-    writeBS <=< renderGhcjsFrontend urlEnc ghcjsWidgets (appRouteComponent :/ appRouteRest) config $ _ghcjsApp_value app
+  GhcjsAppRoute_App appRouteComponent :=> Identity appRouteRest -> \req respond -> do
+    html <- renderFrontendHtml config (requestCookies req) urlEnc (appRouteComponent :/ appRouteRest) (_ghcjsApp_value app) (_ghcjsWidgets_preload ghcjsWidgets) (_ghcjsWidgets_script ghcjsWidgets)
+    respond $
+      responseBuilder
+        status200
+        [ (hContentType, staticRenderContentType)
+        , ("Cache-Control", "no-store private")
+        ]
+        (Builder.byteString html)
   GhcjsAppRoute_Resource :=> Identity pathSegments -> serveStaticAssets (_ghcjsApp_compiled app) pathSegments
+
+-- | The cookies sent with a request.
+requestCookies :: Request -> Cookies
+requestCookies req = concat [parseCookies v | (k, v) <- requestHeaders req, k == hCookie]
 
 -- | Default obelisk backend configuration.
 defaultBackendConfig :: BackendConfig frontendRoute
-defaultBackendConfig = BackendConfig runSnapWithCommandLineArgs defaultStaticAssets defaultFrontendGhcjsAssets defaultGhcjsWidgets
+defaultBackendConfig = BackendConfig runWarpWithCommandLineArgs defaultStaticAssets defaultFrontendGhcjsAssets defaultGhcjsWidgets
 
 -- | Run an obelisk backend with the default configuration.
 runBackend :: Backend backendRoute frontendRoute -> Frontend (R frontendRoute) -> IO ()
@@ -300,7 +400,7 @@ runBackendWith
   -> Backend backendRoute frontendRoute
   -> Frontend (R frontendRoute)
   -> IO ()
-runBackendWith (BackendConfig runSnap staticAssets frontendGhcjsAssets ghcjsWidgets) backend frontend = case checkEncoder $ _backend_routeEncoder backend of
+runBackendWith (BackendConfig runApplication staticAssets frontendGhcjsAssets ghcjsWidgets) backend frontend = case checkEncoder $ _backend_routeEncoder backend of
   Left e -> fail $ "backend error:\n" <> T.unpack e
   Right validFullEncoder -> do
     publicConfigs <- getPublicConfigs
@@ -314,32 +414,18 @@ runBackendWith (BackendConfig runSnap staticAssets frontendGhcjsAssets ghcjsWidg
                   else Nothing
             }
     _backend_run backend $ \serveRoute ->
-      runSnap $
-        getRouteWith validFullEncoder >>= \case
-          Identity r -> case r of
-            FullRoute_Backend backendRoute :/ a -> serveRoute $ backendRoute :/ a
-            FullRoute_Frontend obeliskRoute :/ a ->
-              serveObeliskApp routeToUrl (($ ghcjsAppUrls) <$> ghcjsWidgets) (serveStaticAssets staticAssets) frontendApp publicConfigs $
-                obeliskRoute :/ a
-              where
-                routeToUrl (k :/ v) = renderObeliskRoute validFullEncoder $ FullRoute_Frontend (ObeliskRoute_App k) :/ v
-                frontendApp =
-                  GhcjsApp
-                    { _ghcjsApp_compiled = frontendGhcjsAssets
-                    , _ghcjsApp_value = frontend
-                    }
-
-renderGhcjsFrontend
-  :: (MonadSnap m, HasCookies m)
-  => (route -> Text)
-  -> GhcjsWidgets (FrontendWidgetT route ())
-  -> route
-  -> Map Text ByteString
-  -> Frontend route
-  -> m ByteString
-renderGhcjsFrontend urlEnc ghcjsWidgets route configs f = do
-  cookies <- askCookies
-  renderFrontendHtml configs cookies urlEnc route f (_ghcjsWidgets_preload ghcjsWidgets) (_ghcjsWidgets_script ghcjsWidgets)
+      runApplication $ \req ->
+        case runIdentity $ getRouteWith validFullEncoder req of
+          FullRoute_Backend backendRoute :/ a -> serveRoute (backendRoute :/ a) req
+          FullRoute_Frontend obeliskRoute :/ a ->
+            serveObeliskApp routeToUrl (($ ghcjsAppUrls) <$> ghcjsWidgets) (serveStaticAssets staticAssets) frontendApp publicConfigs (obeliskRoute :/ a) req
+            where
+              routeToUrl (k :/ v) = renderObeliskRoute validFullEncoder $ FullRoute_Frontend (ObeliskRoute_App k) :/ v
+              frontendApp =
+                GhcjsApp
+                  { _ghcjsApp_compiled = frontendGhcjsAssets
+                  , _ghcjsApp_value = frontend
+                  }
 
 -- | Preload all.js in a link tag.
 -- This is the default preload method.
@@ -386,9 +472,6 @@ delayedGhcjsScript n allJsUrl =
       , "  document.body.appendChild(all_js_script);"
       , "}, " <> T.pack (show n) <> ");"
       ]
-
-instance HasCookies Snap where
-  askCookies = fmap (\c -> (cookieName c, cookieValue c)) <$> getsRequest rqCookies
 
 -- | Get configs from the canonical "public" locations (i.e., locations that obelisk expects to make available
 -- to frontend applications, and hence visible to end users).
