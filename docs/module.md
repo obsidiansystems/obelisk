@@ -121,7 +121,7 @@ false
 
 
 
-Compressed frontend jsexe for obelisk-asset-serve-snap\.
+Compressed frontend jsexe for obelisk-asset-serve-wai\.
 
 
 
@@ -384,7 +384,7 @@ false
 
 
 
-Compressed WASM frontend for obelisk-asset-serve-snap\.
+Compressed WASM frontend for obelisk-asset-serve-wai\.
 
 
 
@@ -566,7 +566,7 @@ false
 
 
 
-Static assets preprocessed for obelisk-asset-serve-snap, with optional compression\.
+Static assets preprocessed for obelisk-asset-serve-wai, with optional compression\.
 
 
 

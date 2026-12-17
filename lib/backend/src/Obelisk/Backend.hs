@@ -265,7 +265,7 @@ defaultWarpSettings =
   where
     logException _ e = when (Warp.defaultShouldDisplayException e) $ putStrLn $ displayException e
 
--- | Log a request in the Combined Log Format, as Snap did.
+-- | Log a request in the Combined Log Format.
 accessLog :: Request -> Status -> Maybe Integer -> IO ()
 accessLog req status len = do
   time <- getZonedTime

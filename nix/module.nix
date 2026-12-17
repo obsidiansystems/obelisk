@@ -84,7 +84,7 @@ in {
             then assets.mkAssets rawStatic
             else assets.mkAssetsWith assets.noEncodings rawStatic;
         defaultText = lib.literalExpression "assets.mkAssets rawStatic";
-        description = "Static assets preprocessed for obelisk-asset-serve-snap, with optional compression.";
+        description = "Static assets preprocessed for obelisk-asset-serve-wai, with optional compression.";
         example = lib.literalExpression ''pkgs.runCommand "static" {} "cp -r ''${./static-prebuilt} $out"'';
       };
     };
@@ -189,7 +189,7 @@ in {
             then assets.mkAssets jsexe
             else assets.mkAssetsWith assets.noEncodings jsexe;
         defaultText = lib.literalExpression "assets.mkAssets optimized";
-        description = "Compressed frontend jsexe for obelisk-asset-serve-snap.";
+        description = "Compressed frontend jsexe for obelisk-asset-serve-wai.";
         example = lib.literalExpression "assets.mkAssetsWith assets.noEncodings config.obelisk.frontend.js.optimized";
       };
     };
@@ -274,7 +274,7 @@ in {
             then assets.mkAssets jsexe
             else assets.mkAssetsWith assets.noEncodings jsexe;
         defaultText = lib.literalExpression "assets.mkAssets optimized";
-        description = "Compressed WASM frontend for obelisk-asset-serve-snap.";
+        description = "Compressed WASM frontend for obelisk-asset-serve-wai.";
         example = lib.literalExpression "assets.mkAssetsWith assets.noEncodings config.obelisk.frontend.wasm.optimized";
       };
     };

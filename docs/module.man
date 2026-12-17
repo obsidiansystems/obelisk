@@ -71,7 +71,7 @@ true
 false
 .EE
 .SS obelisk.frontend.js.compressed
-Compressed frontend jsexe for obelisk\-asset\-serve\-snap.
+Compressed frontend jsexe for obelisk\-asset\-serve\-wai.
 .PP
 \f[I]Type:\f[R] null or package
 .PP
@@ -219,7 +219,7 @@ true
 false
 .EE
 .SS obelisk.frontend.wasm.compressed
-Compressed WASM frontend for obelisk\-asset\-serve\-snap.
+Compressed WASM frontend for obelisk\-asset\-serve\-wai.
 .PP
 \f[I]Type:\f[R] null or package
 .PP
@@ -325,8 +325,8 @@ true
 false
 .EE
 .SS obelisk.static.compressed
-Static assets preprocessed for obelisk\-asset\-serve\-snap, with
-optional compression.
+Static assets preprocessed for obelisk\-asset\-serve\-wai, with optional
+compression.
 .PP
 \f[I]Type:\f[R] null or package
 .PP
