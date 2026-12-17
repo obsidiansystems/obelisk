@@ -463,7 +463,12 @@ transcriptCommands :: Int
 transcriptCommands = 20
 
 -- | How many lines of each command a 'Transcript' keeps: a command that runs a
--- server, say, may never finish.
+-- server, say, may never finish. Not to save memory, but because the debug view
+-- builds an image of every line it's given on every change, which reflex-vty's
+-- 'Reflex.Vty.Widget.Scroll.scrollable' then crops to the window, so each new
+-- line costs as much as all those kept. Were 'scrollable' to ask for just the
+-- rows in view, given their number and the scroll position, we could keep
+-- everything.
 transcriptLines :: Int
 transcriptLines = 500
 
