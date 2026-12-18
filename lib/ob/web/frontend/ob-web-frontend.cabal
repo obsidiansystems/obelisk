@@ -1,0 +1,60 @@
+cabal-version: 3.4
+name: ob-web-frontend
+version: 0.1.0.0
+license: BSD-3-Clause
+synopsis: @ob --web@'s frontend: just the UI, talking to @ob@ over a websocket.
+
+common common
+    default-language: GHC2024
+    default-extensions:
+        NegativeLiterals
+        LexicalNegation
+        BlockArguments
+        DuplicateRecordFields
+        LambdaCase
+        MultiWayIf
+        NoFieldSelectors
+        OrPatterns
+        OverloadedRecordDot
+        OverloadedStrings
+        PartialTypeSignatures
+        RecordWildCards
+        RecursiveDo
+    ghc-options:
+        -Wall
+
+-- Also linked into `ob`, which renders the page's first state on the server.
+library
+    import: common
+    exposed-modules:
+        Ob.Web.Frontend
+    hs-source-dirs: src
+    build-depends:
+        base,
+        containers,
+        filepath,
+        ghcjs-dom,
+        jsaddle,
+        ob-web-common,
+        obelisk-frontend,
+        obelisk-route,
+        reflex,
+        reflex-dom-core,
+        text,
+        time,
+
+-- The page's code, built for wasm with `ob-wasm cabal build exe:ob-web-frontend`.
+executable ob-web-frontend
+    import: common
+    main-is: Main.hs
+    hs-source-dirs: app
+    build-depends:
+        base,
+        ob-web-common,
+        ob-web-frontend,
+        obelisk-frontend,
+        reflex-dom,
+    if arch(wasm32)
+        ghc-options: -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=hs_start"
+    else
+        ghc-options: -threaded

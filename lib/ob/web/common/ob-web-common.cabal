@@ -1,0 +1,34 @@
+cabal-version: 3.4
+name: ob-web-common
+version: 0.1.0.0
+license: BSD-3-Clause
+synopsis: What @ob --web@'s backend and frontend share: routes, and the messages between them.
+
+library
+    exposed-modules:
+        Ob.Web.Protocol
+        Ob.Web.Route
+    hs-source-dirs: src
+    default-language: GHC2024
+    default-extensions:
+        NegativeLiterals
+        LexicalNegation
+        BlockArguments
+        DuplicateRecordFields
+        LambdaCase
+        MultiWayIf
+        NoFieldSelectors
+        OrPatterns
+        OverloadedRecordDot
+        OverloadedStrings
+        PartialTypeSignatures
+        RecordWildCards
+        RecursiveDo
+    ghc-options:
+        -Wall
+    build-depends:
+        base,
+        aeson,
+        containers,
+        obelisk-route,
+        text,

@@ -44,6 +44,12 @@ This project's release branch is `master`. This log is written from the perspect
     nixpkgs' hoogle builds the shell's index.
   * Pins: haskell.nix `e39eab3`, nixpkgs `7dcdd87` (nixos-26.05).
 * GHCi TUI prototype...
+* `ob --web` shows `ob`'s UI in a web page rather than the terminal: an Obelisk
+  app whose backend is `ob` itself, running the GHCi sessions, and whose wasm
+  frontend (`lib/ob/web`) only shows what it's sent over a websocket. Build the
+  frontend with `lib/ob/web/build-frontend` first; `--web-assets` says where it
+  is, if not in `dist-wasm/ob-web-frontend.jsexe`, and `--web-port` where to
+  serve the page.
 * `Obelisk.Frontend.runFrontendReplacing`: `runFrontend` for a page that may
   already be running the app, which is what a reload in an interactive wasm GHCi
   session amounts to -- the session lives in the page, so the page is never
