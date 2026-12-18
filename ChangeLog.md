@@ -45,7 +45,7 @@ This project's release branch is `master`. This log is written from the perspect
   * Pins: haskell.nix `e39eab3`, nixpkgs `7dcdd87` (nixos-26.05).
 * `obelisk.packages` lists a project's `common`, `frontend`,
   `frontend-js`, `frontend-wasm` and `backend` packages, and the frontend
-  and backend executables, for the nix builds. If these aren't supplied,
+  and backend executables, for the nix builds and `ob` commands. If these aren't supplied,
   it will use defaults.
 
 ## v2.0.0.0 - 2026-10-10

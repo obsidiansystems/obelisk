@@ -30,7 +30,12 @@ for arg in "$@"; do
 done
 
 if [[ ${#TARGETS[@]} -eq 0 ]]; then
-  TARGETS=(lib:backend lib:common lib:frontend)
+  # The nix shell exports the names from `obelisk.packages`.
+  TARGETS=(
+    "lib:${OBELISK_BACKEND_PACKAGE:-backend}"
+    "lib:${OBELISK_COMMON_PACKAGE:-common}"
+    "lib:${OBELISK_FRONTEND_PACKAGE:-frontend}"
+  )
 fi
 
 DEV_GHC_OPTIONS=(

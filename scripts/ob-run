@@ -4,10 +4,14 @@
 # Triggers on .hs, .cabal, .project file changes or when the user presses Enter.
 set -euo pipefail
 
+# The nix shell exports the names from `obelisk.packages`.
+BACKEND_PACKAGE="${OBELISK_BACKEND_PACKAGE:-backend}"
+BACKEND_EXE="${OBELISK_BACKEND_EXE:-$BACKEND_PACKAGE}"
+
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   echo "Usage: ob-run [-- CABAL_ARGS...]"
   echo ""
-  echo "  Runs 'cabal run backend:exe:backend' with optimizations disabled and restarts it"
+  echo "  Runs 'cabal run $BACKEND_PACKAGE:exe:$BACKEND_EXE' with optimizations disabled and restarts it"
   echo "  whenever .hs, .cabal, or .project files change in backend/, common/,"
   echo "  or frontend/. Disables -O2, -fspecialise, -fexpose-all-unfoldings,"
   echo "  -fspecialise-aggressively, -flate-specialise, and -fcross-module-specialise"
@@ -54,7 +58,7 @@ while true; do
     --ghc-options=-fno-cross-module-specialise
   )
   OBELISK_CROSS_CABAL_ARGS="-O0 ${DEV_GHC_OPTIONS[*]}" \
-    cabal run backend:exe:backend -O0 "${DEV_GHC_OPTIONS[@]}" "$@" &
+    cabal run "$BACKEND_PACKAGE:exe:$BACKEND_EXE" -O0 "${DEV_GHC_OPTIONS[@]}" "$@" &
   PID=$!
 
   # Watch for source file changes.
