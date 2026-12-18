@@ -3,12 +3,14 @@ module Obelisk.Setup.Utils
   ( findProjectRoot
   , symlink
   , crossCabalArgs
+  , frontendExeTarget
   , optLevelFlags
   , strip
   ) where
 
 import Control.Exception (IOException, catch)
 import Control.Monad (unless, when)
+import Data.Maybe (fromMaybe)
 import Distribution.Simple.Compiler (OptimisationLevel (..))
 import System.Directory
   ( createFileLink
@@ -50,6 +52,15 @@ symlink target linkName = do
 -- | Read extra cabal arguments for cross builds from @OBELISK_CROSS_CABAL_ARGS@.
 crossCabalArgs :: IO [String]
 crossCabalArgs = foldMap words <$> lookupEnv "OBELISK_CROSS_CABAL_ARGS"
+
+-- | The cabal target of the frontend executable that the cross builds
+-- compile. The nix shell exports @OBELISK_FRONTEND_PACKAGE@ and
+-- @OBELISK_FRONTEND_EXE@ from @obelisk.packages@.
+frontendExeTarget :: IO String
+frontendExeTarget = do
+  package <- fromMaybe "frontend" <$> lookupEnv "OBELISK_FRONTEND_PACKAGE"
+  exe <- fromMaybe package <$> lookupEnv "OBELISK_FRONTEND_EXE"
+  pure (package <> ":exe:" <> exe)
 
 -- | Map a Cabal 'OptimisationLevel' to cabal-level optimization flags.
 -- Uses @-O@ rather than @--ghc-options=-O@ so that cabal's build directory

@@ -459,9 +459,11 @@ in {
       # linked scaffold tracks it. The skeleton above is a store copy of
       # skeleton/ alone, so ob-init cannot derive obelisk from its parent.
       export OBELISK_SRC="${toString obeliskLib.src}"
-      # The package names ob-run, ob-repl and ob-watch build, from `obelisk.packages`.
+      # The package names ob-run, ob-repl, ob-watch and the cabal Setup.hs
+      # hooks build, from `obelisk.packages`.
       export OBELISK_COMMON_PACKAGE="${names.common.name}"
       export OBELISK_FRONTEND_PACKAGE="${names.frontend.name}"
+      export OBELISK_FRONTEND_EXE="${names.frontend.exe}"
       export OBELISK_BACKEND_PACKAGE="${names.backend.name}"
       export OBELISK_BACKEND_EXE="${names.backend.exe}"
 

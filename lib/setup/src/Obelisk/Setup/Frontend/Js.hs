@@ -19,7 +19,7 @@ import System.FilePath ((</>))
 import System.IO (hPutStrLn, stderr)
 import System.Process (CreateProcess (..), proc, readCreateProcess, waitForProcess, withCreateProcess)
 
-import Obelisk.Setup.Utils (crossCabalArgs, findProjectRoot, optLevelFlags, strip, symlink)
+import Obelisk.Setup.Utils (crossCabalArgs, findProjectRoot, frontendExeTarget, optLevelFlags, strip, symlink)
 
 main :: IO ()
 main =
@@ -62,6 +62,7 @@ buildFrontendWithGhcjs :: [String] -> IO ()
 buildFrontendWithGhcjs extraFlags = do
   projectRoot <- findProjectRoot
   (ghcjsCabal, mkArgs) <- findGhcjsCabal
+  target <- frontendExeTarget
   let distJs = projectRoot </> "dist-js"
 
   let inRoot cmd args = (proc cmd args) {cwd = Just projectRoot}
@@ -73,12 +74,13 @@ buildFrontendWithGhcjs extraFlags = do
             ExitFailure _ -> fail "[Setup] GHCJS cabal build failed"
 
   hPutStrLn stderr "[Setup] Building frontend with GHCJS..."
-  callInRoot ghcjsCabal (mkArgs (["build", "exe:frontend", "--builddir=" <> distJs] <> extraFlags))
+  callInRoot ghcjsCabal (mkArgs (["build", target, "--builddir=" <> distJs] <> extraFlags))
 
 linkFrontendAssets :: [String] -> IO ()
 linkFrontendAssets extraFlags = do
   projectRoot <- findProjectRoot
   (ghcjsCabal, mkArgs) <- findGhcjsCabal
+  target <- frontendExeTarget
   let dataDir = projectRoot </> "frontend" </> "data"
       distJs = projectRoot </> "dist-js"
 
@@ -86,7 +88,7 @@ linkFrontendAssets extraFlags = do
 
   let inRoot cmd args = (proc cmd args) {cwd = Just projectRoot}
 
-  binPathRaw <- readCreateProcess (inRoot ghcjsCabal (mkArgs (["list-bin", "frontend", "--builddir=" <> distJs] <> extraFlags))) ""
+  binPathRaw <- readCreateProcess (inRoot ghcjsCabal (mkArgs (["list-bin", target, "--builddir=" <> distJs] <> extraFlags))) ""
   let binPath = strip binPathRaw
       jsexeDir = binPath <> ".jsexe"
 

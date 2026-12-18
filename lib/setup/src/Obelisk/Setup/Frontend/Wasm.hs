@@ -26,7 +26,7 @@ import System.FilePath (takeExtension, (</>))
 import System.IO (hPutStrLn, stderr)
 import System.Process (CreateProcess (..), proc, readCreateProcess, waitForProcess, withCreateProcess)
 
-import Obelisk.Setup.Utils (crossCabalArgs, findProjectRoot, optLevelFlags, strip, symlink)
+import Obelisk.Setup.Utils (crossCabalArgs, findProjectRoot, frontendExeTarget, optLevelFlags, strip, symlink)
 
 main :: IO ()
 main =
@@ -90,6 +90,7 @@ buildFrontendWithWasm :: [String] -> IO ()
 buildFrontendWithWasm extraFlags = do
   projectRoot <- findProjectRoot
   (wasmCabal, mkArgs) <- findWasmCabal
+  target <- frontendExeTarget
   let distWasm = projectRoot </> "dist-wasm"
       inRoot cmd args = (proc cmd args) {cwd = Just projectRoot}
       callInRoot cmd args =
@@ -99,13 +100,14 @@ buildFrontendWithWasm extraFlags = do
             ExitSuccess -> pure ()
             ExitFailure _ -> fail "[Setup] WASM cabal build failed"
   hPutStrLn stderr "[Setup] Building frontend with WASM..."
-  callInRoot wasmCabal (mkArgs (["build", "exe:frontend", "--builddir=" <> distWasm] <> extraFlags))
+  callInRoot wasmCabal (mkArgs (["build", target, "--builddir=" <> distWasm] <> extraFlags))
 
 -- | Assemble the jsexe directory and symlink it into @frontend\/data\/@.
 assembleAndLinkFrontend :: [String] -> IO ()
 assembleAndLinkFrontend extraFlags = do
   projectRoot <- findProjectRoot
   (wasmCabal, mkArgs) <- findWasmCabal
+  target <- frontendExeTarget
   let distWasm = projectRoot </> "dist-wasm"
       jsexeDir = distWasm </> "frontend.jsexe"
       dataDir = projectRoot </> "frontend" </> "data"
@@ -114,7 +116,7 @@ assembleAndLinkFrontend extraFlags = do
   -- Find the compiled .wasm binary
   binPathRaw <-
     readCreateProcess
-      (inRoot wasmCabal (mkArgs (["list-bin", "frontend", "--builddir=" <> distWasm] <> extraFlags)))
+      (inRoot wasmCabal (mkArgs (["list-bin", target, "--builddir=" <> distWasm] <> extraFlags)))
       ""
   let wasmBin = strip binPathRaw
 
