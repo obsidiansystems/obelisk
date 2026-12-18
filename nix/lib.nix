@@ -60,6 +60,20 @@ in rec {
   mkOptionalPackages = { config, lib }:
     lib.filterAttrs (name: _: config.packages ? ${name});
 
+  # Default values for the names of a project's frontend, backend and common packages
+  defaultPackageNames = {
+    common.name = "common";
+    frontend = { name = "frontend"; exe = "frontend"; };
+    frontend-js.name = "frontend-js";
+    frontend-wasm.name = "frontend-wasm";
+    backend = { name = "backend"; exe = "backend"; };
+  };
+
+  # Rename the skeleton's package names in the keys of an attrset of
+  # overrides to the ones `names` gives. Other keys are kept.
+  renamePackages = names:
+    pkgs.lib.mapAttrs' (name: pkgs.lib.nameValuePair (names.${name}.name or name));
+
   assets = import ./assets.nix { nixpkgs = pkgs; };
 
   docs = import ./docs.nix { inherit system inputs pkgs; };
@@ -126,19 +140,21 @@ in rec {
   };
 
   # Force Simple build type so no custom Setup.hs runs in nix builds.
-  buildTypeOverride = {
+  buildTypeOverride = mkBuildTypeOverride defaultPackageNames;
+
+  mkBuildTypeOverride = names: {
 
     haskell-nix = { config, lib, ... }:
       let optional = mkOptionalPackages { inherit config lib; };
       in {
-        packages = optional {
+        packages = optional (renamePackages names {
           backend.package.buildType = lib.mkOverride 75 "Simple";
           frontend.package.buildType = lib.mkOverride 75 "Simple";
           frontend-js.package.buildType = lib.mkOverride 75 "Simple";
           frontend-wasm.package.buildType = lib.mkOverride 75 "Simple";
           obelisk-generated-static.package.buildType = lib.mkOverride 75 "Simple";
           obelisk-generated-static-custom.package.buildType = lib.mkOverride 75 "Simple";
-        };
+        });
       };
 
     # postPatch runs before the generic builder compiles Setup.hs.
@@ -147,7 +163,7 @@ in rec {
             sed -i 's/^\([Bb]uild-[Tt]ype:[[:space:]]*\)Custom/\1Simple/' *.cabal
             rm -f Setup.hs Setup.lhs
           '';
-      in {
+      in renamePackages names {
         backend.postPatch = unCustom;
         frontend.postPatch = unCustom;
         frontend-js.postPatch = unCustom;
@@ -160,32 +176,34 @@ in rec {
 
   # Symlink static assets into frontend's dataDir
   # at both build time (preBuild) and in the installed output (postInstall).
+  # `names` defaults to `defaultPackageNames`.
   frontendDataOverride = {
 
-    haskell-nix = { static ? null, compressedStatic ? null }:
+    haskell-nix = { static ? null, compressedStatic ? null, names ? defaultPackageNames }:
       ({ config, lib, pkgs, ... }:
         let optional = mkOptionalPackages { inherit config lib; };
-            dataDir = if config.packages ? frontend
-              then config.packages.frontend.package.dataDir
+            frontend = names.frontend.name;
+            dataDir = if config.packages ? ${frontend}
+              then config.packages.${frontend}.package.dataDir
               else "";
         in {
-          packages = optional {
+          packages = optional (renamePackages names {
             frontend.components.library.preBuild = lib.optionalString (dataDir != "") ''
               mkdir -p ${dataDir}
               ${if static != null && static != {} then ''ln -sf ${static} ${dataDir}/static'' else ""}
               ${if compressedStatic != null && compressedStatic != {} then ''ln -sf ${compressedStatic} ${dataDir}/static.assets'' else ""}
             '';
             frontend.components.library.postInstall = ''
-              for datadir in $data/share/*/*/frontend-*; do
+              for datadir in $data/share/*/*/${frontend}-*; do
                 ${if static != null && static != {} then ''ln -sf ${static} "$datadir/static"'' else ""}
                 ${if compressedStatic != null && compressedStatic != {} then ''ln -sf ${compressedStatic} "$datadir/static.assets"'' else ""}
               done
             '';
-          };
+          });
         }
       );
 
-    nixpkgs = { static ? null, compressedStatic ? null }: {
+    nixpkgs = { static ? null, compressedStatic ? null, names ? defaultPackageNames }: renamePackages names {
       frontend.enableSeparateDataOutput = false;
       frontend.preBuild = ''
         dataDir=$(sed -n 's/^[Dd]ata-[Dd]ir:[[:space:]]*//p' *.cabal | head -n1)
@@ -195,7 +213,7 @@ in rec {
         ${if compressedStatic != null && compressedStatic != {} then ''ln -sf ${compressedStatic} "$dataDir/static.assets"'' else ""}
       '';
       frontend.postInstall = ''
-        for dataDir in $out/share/*/frontend-* $out/share/*/*/frontend-*; do
+        for dataDir in $out/share/*/${names.frontend.name}-* $out/share/*/*/${names.frontend.name}-*; do
           [ -d "$dataDir" ] || continue
           ${if static != null && static != {} then ''ln -sf ${static} "$dataDir/static"'' else ""}
           ${if compressedStatic != null && compressedStatic != {} then ''ln -sf ${compressedStatic} "$dataDir/static.assets"'' else ""}
@@ -207,16 +225,18 @@ in rec {
 
   # Symlink static assets and frontend jsexe into backend's dataDir
   # at both build time (preBuild) and in the installed output (postInstall).
+  # `names` defaults to `defaultPackageNames`.
   backendDataOverride = {
 
-    haskell-nix = { static ? null, compressedStatic ? null, frontendJs ? null, compressedFrontendJs ? null }:
+    haskell-nix = { static ? null, compressedStatic ? null, frontendJs ? null, compressedFrontendJs ? null, names ? defaultPackageNames }:
       ({ config, lib, pkgs, ... }:
         let optional = mkOptionalPackages { inherit config lib; };
-            dataDir = if config.packages ? backend
-              then config.packages.backend.package.dataDir
+            backend = names.backend.name;
+            dataDir = if config.packages ? ${backend}
+              then config.packages.${backend}.package.dataDir
               else "";
         in {
-          packages = optional {
+          packages = optional (renamePackages names {
             backend.components.library.preBuild = lib.optionalString (dataDir != "") ''
               mkdir -p ${dataDir}
               ${if static != null && static != {} then ''ln -sf ${static} ${dataDir}/static'' else ""}
@@ -225,18 +245,18 @@ in rec {
               ${if compressedFrontendJs != null && compressedFrontendJs != {} then ''ln -sf ${compressedFrontendJs} ${dataDir}/frontend.jsexe.assets'' else ""}
             '';
             backend.components.library.postInstall = ''
-              for datadir in $data/share/*/*/backend-*; do
+              for datadir in $data/share/*/*/${backend}-*; do
                 ${if static != null && static != {} then ''ln -sf ${static} "$datadir/static"'' else ""}
                 ${if compressedStatic != null && compressedStatic != {} then ''ln -sf ${compressedStatic} "$datadir/static.assets"'' else ""}
                 ${if frontendJs != null && frontendJs != {} then ''ln -sf ${frontendJs} "$datadir/frontend.jsexe"'' else ""}
                 ${if compressedFrontendJs != null && compressedFrontendJs != {} then ''ln -sf ${compressedFrontendJs} "$datadir/frontend.jsexe.assets"'' else ""}
               done
             '';
-          };
+          });
         }
       );
 
-    nixpkgs = { static ? null, compressedStatic ? null, frontendJs ? null, compressedFrontendJs ? null }: {
+    nixpkgs = { static ? null, compressedStatic ? null, frontendJs ? null, compressedFrontendJs ? null, names ? defaultPackageNames }: renamePackages names {
       backend.enableSeparateDataOutput = false;
       backend.preBuild = ''
         dataDir=$(sed -n 's/^[Dd]ata-[Dd]ir:[[:space:]]*//p' *.cabal | head -n1)
@@ -248,7 +268,7 @@ in rec {
         ${if compressedFrontendJs != null && compressedFrontendJs != {} then ''ln -sf ${compressedFrontendJs} "$dataDir/frontend.jsexe.assets"'' else ""}
       '';
       backend.postInstall = ''
-        for dataDir in $out/share/*/backend-* $out/share/*/*/backend-*; do
+        for dataDir in $out/share/*/${names.backend.name}-* $out/share/*/*/${names.backend.name}-*; do
           [ -d "$dataDir" ] || continue
           ${if static != null && static != {} then ''ln -sf ${static} "$dataDir/static"'' else ""}
           ${if compressedStatic != null && compressedStatic != {} then ''ln -sf ${compressedStatic} "$dataDir/static.assets"'' else ""}
