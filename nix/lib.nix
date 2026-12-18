@@ -197,6 +197,7 @@ in rec {
             '';
             frontend.components.library.postInstall = ''
               for datadir in $data/share/*/*/${frontend}-*; do
+                [ -d "$datadir" ] || continue
                 ${if static != null && static != {} then ''ln -sf ${static} "$datadir/static"'' else ""}
                 ${if compressedStatic != null && compressedStatic != {} then ''ln -sf ${compressedStatic} "$datadir/static.assets"'' else ""}
               done
@@ -248,6 +249,7 @@ in rec {
             '';
             backend.components.library.postInstall = ''
               for datadir in $data/share/*/*/${backend}-*; do
+                [ -d "$datadir" ] || continue
                 ${if static != null && static != {} then ''ln -sf ${static} "$datadir/static"'' else ""}
                 ${if compressedStatic != null && compressedStatic != {} then ''ln -sf ${compressedStatic} "$datadir/static.assets"'' else ""}
                 ${if frontendJs != null && frontendJs != {} then ''ln -sf ${frontendJs} "$datadir/frontend.jsexe"'' else ""}
