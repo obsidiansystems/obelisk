@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Build `ob --web`'s frontend for wasm, and assemble it as `ob` serves it, as
+# Obelisk.Setup.Frontend.Wasm does a project's frontend:
+#
+#   deps/obelisk/lib/ob/web/build-frontend [OUT]
+#
+# Run from the root of a project whose cabal.project includes
+# deps/obelisk/lib/ob/web/*, in obelisk's dev shell. OUT defaults to where
+# `ob --web` looks: dist-wasm/ob-web-frontend.jsexe.
+set -euo pipefail
+
+out=${1:-dist-wasm/ob-web-frontend.jsexe}
+here=$(dirname "$(realpath "$0")")
+
+ob-wasm cabal build --builddir=dist-wasm exe:ob-web-frontend
+bin=$(ob-wasm cabal list-bin --builddir=dist-wasm exe:ob-web-frontend)
+
+mkdir -p "$out"
+cp "$bin" "$out/frontend.wasm"
+node "$(ob-wasm ghc --print-libdir)/post-link.mjs" -i "$bin" -o "$out/ghc_wasm_jsffi.js"
+cp "$here/../../setup/data/shim.js" "$out/all.js"
+for f in "$OBELISK_WASI_SHIM"/dist/*.js; do
+  name=$(basename "$f")
+  cp "$f" "$out/${name/#index.js/wasi-shim.js}"
+done
+chmod -R u+w "$out"
+echo "$out"

@@ -7,6 +7,7 @@ executable ob
     other-modules:
         Ob.Dev
         Ob.Dev.TUI
+        Ob.Dev.Web
     hs-source-dirs: app
     default-language: GHC2024
     default-extensions:
@@ -28,23 +29,36 @@ executable ob
         -threaded
     build-depends:
         base,
+        aeson,
+        async,
         bytestring,
         containers,
         directory,
         filepath,
         fsnotify,
         network,
+        ob-web-common,
+        ob-web-frontend,
+        obelisk-backend,
+        obelisk-frontend,
+        obelisk-route,
         open-browser >= 0.5,
         optparse-applicative,
         ordered-containers,
         process,
         reflex,
+        reflex-dom-core,
         reflex-fsnotify,
         reflex-ghci,
         reflex-process,
         reflex-vty >= 1.2,
         reflex-vty-widgets,
+        snap-core,
+        snap-server,
+        stm,
         text,
         time,
         unix,
         vty,
+        websockets,
+        websockets-snap,
