@@ -397,6 +397,8 @@ Key module options (see [`docs/module.md`](docs/module.md) for full reference):
 | `obelisk.frontend.js.optimization.level` | `"ADVANCED"` | Closure optimization level |
 | `obelisk.frontend.wasm.optimization.enable` | `true` | Run wasm-opt |
 | `obelisk.frontend.wasm.optimization.level` | `"2"` | wasm-opt -O level |
+| `obelisk.packages.{common,frontend,frontend-js,frontend-wasm,backend}.name` | the skeleton's names | Names of the project's frontend/backend packages |
+| `obelisk.packages.{frontend,backend}.exe` | the package's name | Each package's executable |
 
 ### Fine-grained builds (Experimental)
 

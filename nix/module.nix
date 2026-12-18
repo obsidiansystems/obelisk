@@ -1,5 +1,5 @@
 # nix-haskell module that wires obelisk overrides into a project.
-# Declares `obelisk.static`, `obelisk.frontend.js`, and `obelisk.frontend.wasm` options;
+# Declares `obelisk.packages`, `obelisk.static`, `obelisk.frontend.js`, and `obelisk.frontend.wasm` options;
 # `obelisk.frontend.target` selects which pipeline feeds the backend.
 { config, options, lib, pkgs, system, nix-haskell-patches, ... }:
 
@@ -45,6 +45,8 @@ let obeliskLib = import ./lib.nix {
       else { inherit (config.obelisk.frontend.js) optimized compressed; };
 
     compressedFrontendJs = frontendOutput.compressed;
+
+    names = config.obelisk.packages;
 
 in {
   imports = [
@@ -101,6 +103,53 @@ in {
       example = lib.literalExpression "./config";
     };
 
+    # The project's own packages, by the names their cabal files give them.
+    packages =
+      let str = args: lib.mkOption ({ type = lib.types.str; } // args);
+      in {
+        common.name = str {
+          default = "common";
+          description = "Name of the package shared by the frontend and the backend.";
+        };
+
+        frontend.name = str {
+          default = "frontend";
+          description = "Name of the frontend package.";
+        };
+
+        frontend.exe = str {
+          default = names.frontend.name;
+          defaultText = lib.literalExpression "config.obelisk.packages.frontend.name";
+          description = "Executable of the frontend package that is cross-compiled to JS or WASM.";
+          example = "app";
+        };
+
+        frontend-js.name = str {
+          default = "${names.frontend.name}-js";
+          defaultText = lib.literalExpression ''"''${config.obelisk.packages.frontend.name}-js"'';
+          description = "Name of the package that carries the GHCJS frontend build.";
+        };
+
+        frontend-wasm.name = str {
+          default = "${names.frontend.name}-wasm";
+          defaultText = lib.literalExpression ''"''${config.obelisk.packages.frontend.name}-wasm"'';
+          description = "Name of the package that carries the WASM frontend build.";
+        };
+
+        backend.name = str {
+          default = "backend";
+          description = "Name of the backend package.";
+          example = "my-app-backend";
+        };
+
+        backend.exe = str {
+          default = names.backend.name;
+          defaultText = lib.literalExpression "config.obelisk.packages.backend.name";
+          description = "Executable of the backend package that serves the app.";
+          example = "server";
+        };
+      };
+
     driver = lib.mkOption {
       type = lib.types.enum [ "haskell-nix" "nixpkgs" ];
       default = "haskell-nix";
@@ -125,8 +174,8 @@ in {
         type = lib.types.nullOr lib.types.package;
         # Skip in nix-shell to avoid triggering cross-compilation builds.
         default = if lib.inNixShell then null
-          else driverConfig.cross-exe { platform = "ghcjs"; package = "frontend"; exe = "frontend"; };
-        defaultText = lib.literalExpression ''cross-exe { platform = "ghcjs"; package = "frontend"; exe = "frontend"; }'';
+          else driverConfig.cross-exe { platform = "ghcjs"; package = names.frontend.name; exe = names.frontend.exe; };
+        defaultText = lib.literalExpression ''cross-exe { platform = "ghcjs"; package = config.obelisk.packages.frontend.name; exe = config.obelisk.packages.frontend.exe; }'';
         description = "GHCJS-compiled frontend derivation.";
         example = lib.literalExpression ''config.haskell-nix.cross-exe { platform = "ghcjs"; package = "admin"; exe = "admin"; }'';
       };
@@ -164,11 +213,11 @@ in {
           if frontendJs == null then null
           else config.js-optimize {
             platform = "ghcjs";
-            package = "frontend";
-            exe = "frontend";
-            jsexe = "${frontendJs}/bin/frontend.jsexe";
+            package = names.frontend.name;
+            exe = names.frontend.exe;
+            jsexe = "${frontendJs}/bin/${names.frontend.exe}.jsexe";
           };
-        defaultText = lib.literalExpression ''js-optimize { jsexe = "''${package}/bin/frontend.jsexe"; }'';
+        defaultText = lib.literalExpression ''js-optimize { jsexe = "''${package}/bin/''${config.obelisk.packages.frontend.exe}.jsexe"; }'';
         description = "Closure-compiled frontend jsexe.";
         example = lib.literalExpression ''config.js-optimize { platform = "ghcjs"; package = "admin"; exe = "admin"; jsexe = "''${adminJs}/bin/admin.jsexe"; }'';
       };
@@ -199,8 +248,8 @@ in {
         type = lib.types.nullOr lib.types.package;
         # Skip in nix-shell to avoid triggering cross-compilation builds.
         default = if lib.inNixShell then null
-          else driverConfig.cross-exe { platform = "wasi32"; package = "frontend"; exe = "frontend"; };
-        defaultText = lib.literalExpression ''cross-exe { platform = "wasi32"; package = "frontend"; exe = "frontend"; }'';
+          else driverConfig.cross-exe { platform = "wasi32"; package = names.frontend.name; exe = names.frontend.exe; };
+        defaultText = lib.literalExpression ''cross-exe { platform = "wasi32"; package = config.obelisk.packages.frontend.name; exe = config.obelisk.packages.frontend.exe; }'';
         description = "WASM-compiled frontend derivation.";
         example = lib.literalExpression ''config.haskell-nix.cross-exe { platform = "wasi32"; package = "admin"; exe = "admin"; }'';
       };
@@ -228,13 +277,13 @@ in {
       optimized = lib.mkOption {
         type = lib.types.nullOr lib.types.package;
         default =
-          let wasmBin = "${frontendWasm}/bin/frontend.wasm";
+          let wasmBin = "${frontendWasm}/bin/${names.frontend.exe}.wasm";
 
               # wasm-optimize copies the binary when the optimizer is off.
               optimizedWasm = config.wasm-optimize {
                 platform = "wasi32";
-                package = "frontend";
-                exe = "frontend";
+                package = names.frontend.name;
+                exe = names.frontend.exe;
                 wasm = wasmBin;
               };
 
@@ -315,29 +364,29 @@ in {
     };
 
     # The name puts a bundle on the tree. For a javascript target, the
-    # haskell.nix driver also installs frontend.jsexe.
-    packages.frontend.components.exes.frontend = {};
+    # haskell.nix driver also installs <exe>.jsexe.
+    packages.${names.frontend.name}.components.exes.${names.frontend.exe} = {};
 
     haskell-nix.overrides = [
-      obeliskLib.buildTypeOverride.haskell-nix
-      (obeliskLib.frontendDataOverride.haskell-nix { static = hashedStatic; compressedStatic = static; })
+      (obeliskLib.mkBuildTypeOverride names).haskell-nix
+      (obeliskLib.frontendDataOverride.haskell-nix { static = hashedStatic; compressedStatic = static; inherit names; })
       (obeliskLib.backendDataOverride.haskell-nix {
         static = hashedStatic;
         compressedStatic = static;
         frontendJs = frontendOutput.optimized;
-        inherit compressedFrontendJs;
+        inherit compressedFrontendJs names;
       })
       (obeliskLib.staticManifestOverride.haskell-nix { static = rawStatic; })
     ];
 
     nixpkgs.packages = lib.mkMerge [
-      obeliskLib.buildTypeOverride.nixpkgs
-      (obeliskLib.frontendDataOverride.nixpkgs { static = hashedStatic; compressedStatic = static; })
+      (obeliskLib.mkBuildTypeOverride names).nixpkgs
+      (obeliskLib.frontendDataOverride.nixpkgs { static = hashedStatic; compressedStatic = static; inherit names; })
       (obeliskLib.backendDataOverride.nixpkgs {
         static = hashedStatic;
         compressedStatic = static;
         frontendJs = frontendOutput.optimized;
-        inherit compressedFrontendJs;
+        inherit compressedFrontendJs names;
       })
       (obeliskLib.staticManifestOverride.nixpkgs { static = rawStatic; })
       {
@@ -357,15 +406,17 @@ in {
     nixpkgs.platforms.wasi32.packages.reflex-dom.flags.use-warp = lib.mkDefault false;
 
     # the nixpkgs driver does not interpret the `packages:` field of
-    # cabal.project; the skeleton layout every obelisk project starts from
+    # cabal.project; the skeleton layout every obelisk project starts from.
+    # A renamed package keeps the skeleton's directory unless the project
+    # sets its subdir.
     nixpkgs.options.packages =
       let packages = config.nixpkgs.options.packages;
       in {
-        common.subdir = lib.mkDefault "common";
-        frontend.subdir = lib.mkDefault "frontend";
-        backend.subdir = lib.mkDefault "backend";
-        frontend-js.subdir = lib.mkDefault "${packages.frontend.subdir}/js";
-        frontend-wasm.subdir = lib.mkDefault "${packages.frontend.subdir}/wasm";
+        ${names.common.name}.subdir = lib.mkDefault "common";
+        ${names.frontend.name}.subdir = lib.mkDefault "frontend";
+        ${names.backend.name}.subdir = lib.mkDefault "backend";
+        ${names.frontend-js.name}.subdir = lib.mkDefault "${packages.${names.frontend.name}.subdir}/js";
+        ${names.frontend-wasm.name}.subdir = lib.mkDefault "${packages.${names.frontend.name}.subdir}/wasm";
         obelisk-generated-static.subdir = lib.mkDefault "static/generated";
         obelisk-generated-static-custom.subdir = lib.mkDefault "${packages.obelisk-generated-static.subdir}/custom";
       };

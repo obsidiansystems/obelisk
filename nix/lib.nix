@@ -81,8 +81,10 @@ in rec {
   serverModule = ./server.nix;
 
   backendExe = {
-    haskell-nix = proj: proj.hsPkgs.backend.components.exes.backend;
-    nixpkgs = proj: proj.packages.backend;
+    haskell-nix = proj:
+      let backend = proj.config.obelisk.packages.backend;
+      in proj.hsPkgs.${backend.name}.components.exes.${backend.exe};
+    nixpkgs = proj: proj.packages.${proj.config.obelisk.packages.backend.name};
   };
 
   source-repository-packages = {
@@ -285,13 +287,19 @@ in rec {
   mkServerExe = { proj, target }:
     let targetProj = proj.override { obelisk.frontend.target = target; };
         exe = perDriver targetProj.config backendExe targetProj;
+        # services.obelisk and the container image run ./backend. The alias
+        # goes on the line that links the executable, so a project whose
+        # executable is called backend gets the same derivation as before.
+        backendExeName = targetProj.config.obelisk.packages.backend.exe;
+        backendAlias = pkgs.lib.optionalString (backendExeName != "backend")
+          " && ln -s ${backendExeName} $out/backend";
         compressedStatic = targetProj.config.obelisk.static.compressed;
         compressedFrontend = targetProj.config.obelisk.frontend.${target}.compressed;
         configPath = targetProj.config.obelisk.config.path;
     in pkgs.runCommand "server-exe" {} ''
       mkdir $out
       set -eux
-      ln -s ${exe}/bin/* $out/
+      ln -s ${exe}/bin/* $out/${backendAlias}
       ${pkgs.lib.optionalString (compressedStatic != null) ''
         ln -s ${compressedStatic} $out/static.assets
       ''}
