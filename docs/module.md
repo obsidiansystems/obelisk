@@ -1,8 +1,38 @@
+## obelisk\.packages\.backend\.dir
+
+
+
+Directory of the backend package, relative to the project root\. ob-run watches it\.
+
+
+
+*Type:*
+string
+
+
+
+*Default:*
+
+```nix
+"backend"
+```
+
+
+
+*Example:*
+
+```nix
+"server"
+```
+
+
+
 ## obelisk\.packages\.backend\.exe
 
 
 
 Executable of the backend package that serves the app\.
+
 
 
 *Type:*
@@ -55,6 +85,27 @@ string
 
 
 
+## obelisk\.packages\.common\.dir
+
+
+
+Directory of the common package, relative to the project root\. ob-run watches it\.
+
+
+
+*Type:*
+string
+
+
+
+*Default:*
+
+```nix
+"common"
+```
+
+
+
 ## obelisk\.packages\.common\.name
 
 
@@ -72,6 +123,27 @@ string
 
 ```nix
 "common"
+```
+
+
+
+## obelisk\.packages\.frontend\.dir
+
+
+
+Directory of the frontend package, relative to the project root\. ob-run watches it\.
+
+
+
+*Type:*
+string
+
+
+
+*Default:*
+
+```nix
+"frontend"
 ```
 
 
@@ -787,3 +859,5 @@ null
 ```nix
 import ./static { inherit pkgs; }
 ```
+
+

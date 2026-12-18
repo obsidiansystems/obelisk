@@ -399,6 +399,7 @@ Key module options (see [`docs/module.md`](docs/module.md) for full reference):
 | `obelisk.frontend.wasm.optimization.level` | `"2"` | wasm-opt -O level |
 | `obelisk.packages.{common,frontend,frontend-js,frontend-wasm,backend}.name` | the skeleton's names | Names of the project's frontend/backend packages |
 | `obelisk.packages.{frontend,backend}.exe` | the package's name | Each package's executable |
+| `obelisk.packages.{common,frontend,backend}.dir` | the skeleton's directories | Each package's directory, which `ob-run` watches |
 
 ### Fine-grained builds (Experimental)
 

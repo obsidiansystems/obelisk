@@ -8,12 +8,21 @@ set -euo pipefail
 BACKEND_PACKAGE="${OBELISK_BACKEND_PACKAGE:-backend}"
 BACKEND_EXE="${OBELISK_BACKEND_EXE:-$BACKEND_PACKAGE}"
 
+# The directories to watch
+WATCH_DIRS=()
+for dir in \
+  "${OBELISK_BACKEND_DIR:-backend}" \
+  "${OBELISK_COMMON_DIR:-common}" \
+  "${OBELISK_FRONTEND_DIR:-frontend}"; do
+  if [[ -d "$dir" ]]; then WATCH_DIRS+=("$dir"); fi
+done
+
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   echo "Usage: ob-run [-- CABAL_ARGS...]"
   echo ""
   echo "  Runs 'cabal run $BACKEND_PACKAGE:exe:$BACKEND_EXE' with optimizations disabled and restarts it"
-  echo "  whenever .hs, .cabal, or .project files change in backend/, common/,"
-  echo "  or frontend/. Disables -O2, -fspecialise, -fexpose-all-unfoldings,"
+  echo "  whenever .hs, .cabal, or .project files change in ${WATCH_DIRS[*]:-(none found)}."
+  echo "  Disables -O2, -fspecialise, -fexpose-all-unfoldings,"
   echo "  -fspecialise-aggressively, -flate-specialise, and -fcross-module-specialise"
   echo "  for faster rebuilds."
   echo "  Extra arguments after -- are passed through to cabal run."
@@ -32,6 +41,10 @@ cleanup() {
   if [[ -n "$READ_PID" ]]; then kill "$READ_PID" 2>/dev/null || true; fi
 }
 trap cleanup EXIT
+
+if [[ ${#WATCH_DIRS[@]} -eq 0 ]]; then
+  echo "ob-run: none of the package directories exist, so only Enter restarts the backend" >&2
+fi
 
 # Enter-to-restart needs a controlling terminal; without one (CI, editor
 # tasks, headless shells) the read would exit immediately and trigger a
@@ -62,10 +75,13 @@ while true; do
   PID=$!
 
   # Watch for source file changes.
-  inotifywait -r -e modify,create,delete,move \
-    --include '\.(hs|cabal|project)$' \
-    backend common frontend 2>/dev/null &
-  INOTIFY_PID=$!
+  INOTIFY_PID=""
+  if [[ ${#WATCH_DIRS[@]} -gt 0 ]]; then
+    inotifywait -r -e modify,create,delete,move \
+      --include '\.(hs|cabal|project)$' \
+      "${WATCH_DIRS[@]}" 2>/dev/null &
+    INOTIFY_PID=$!
+  fi
 
   # Also allow manual restart by pressing Enter (when a terminal is attached).
   READ_PID=""
@@ -75,12 +91,16 @@ while true; do
   fi
 
   # Restart on whichever triggers first.
-  if [[ -n "$READ_PID" ]]; then
-    wait -n "$INOTIFY_PID" "$READ_PID" 2>/dev/null || true
+  WAIT_PIDS=()
+  if [[ -n "$INOTIFY_PID" ]]; then WAIT_PIDS+=("$INOTIFY_PID"); fi
+  if [[ -n "$READ_PID" ]]; then WAIT_PIDS+=("$READ_PID"); fi
+  if [[ ${#WAIT_PIDS[@]} -gt 0 ]]; then
+    wait -n "${WAIT_PIDS[@]}" 2>/dev/null || true
   else
-    wait -n "$INOTIFY_PID" 2>/dev/null || true
+    wait "$PID" 2>/dev/null || true
+    exit
   fi
-  kill "$INOTIFY_PID" 2>/dev/null || true
+  if [[ -n "$INOTIFY_PID" ]]; then kill "$INOTIFY_PID" 2>/dev/null || true; fi
   if [[ -n "$READ_PID" ]]; then kill "$READ_PID" 2>/dev/null || true; fi
 
   restart

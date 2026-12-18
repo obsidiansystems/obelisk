@@ -112,9 +112,19 @@ in {
           description = "Name of the package shared by the frontend and the backend.";
         };
 
+        common.dir = str {
+          default = "common";
+          description = "Directory of the common package, relative to the project root.";
+        };
+
         frontend.name = str {
           default = "frontend";
           description = "Name of the frontend package.";
+        };
+
+        frontend.dir = str {
+          default = "frontend";
+          description = "Directory of the frontend package, relative to the project root.";
         };
 
         frontend.exe = str {
@@ -140,6 +150,12 @@ in {
           default = "backend";
           description = "Name of the backend package.";
           example = "my-app-backend";
+        };
+
+        backend.dir = str {
+          default = "backend";
+          description = "Directory of the backend package, relative to the project root.";
+          example = "server";
         };
 
         backend.exe = str {
@@ -407,14 +423,14 @@ in {
 
     # the nixpkgs driver does not interpret the `packages:` field of
     # cabal.project; the skeleton layout every obelisk project starts from.
-    # A renamed package keeps the skeleton's directory unless the project
-    # sets its subdir.
+    # The directories come from `obelisk.packages`, unless the project sets
+    # a package's subdir.
     nixpkgs.options.packages =
       let packages = config.nixpkgs.options.packages;
       in {
-        ${names.common.name}.subdir = lib.mkDefault "common";
-        ${names.frontend.name}.subdir = lib.mkDefault "frontend";
-        ${names.backend.name}.subdir = lib.mkDefault "backend";
+        ${names.common.name}.subdir = lib.mkDefault names.common.dir;
+        ${names.frontend.name}.subdir = lib.mkDefault names.frontend.dir;
+        ${names.backend.name}.subdir = lib.mkDefault names.backend.dir;
         ${names.frontend-js.name}.subdir = lib.mkDefault "${packages.${names.frontend.name}.subdir}/js";
         ${names.frontend-wasm.name}.subdir = lib.mkDefault "${packages.${names.frontend.name}.subdir}/wasm";
         obelisk-generated-static.subdir = lib.mkDefault "static/generated";
@@ -466,6 +482,10 @@ in {
       export OBELISK_FRONTEND_EXE="${names.frontend.exe}"
       export OBELISK_BACKEND_PACKAGE="${names.backend.name}"
       export OBELISK_BACKEND_EXE="${names.backend.exe}"
+      # The directories ob-run watches, from `obelisk.packages`.
+      export OBELISK_COMMON_DIR="${names.common.dir}"
+      export OBELISK_FRONTEND_DIR="${names.frontend.dir}"
+      export OBELISK_BACKEND_DIR="${names.backend.dir}"
 
       echo ""
       echo "=== ob-run ==="
