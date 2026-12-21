@@ -4,6 +4,8 @@ module Obelisk.Setup.Utils
   , symlink
   , crossCabalArgs
   , frontendExeTarget
+  , frontendDir
+  , backendDir
   , optLevelFlags
   , strip
   ) where
@@ -61,6 +63,13 @@ frontendExeTarget = do
   package <- fromMaybe "frontend" <$> lookupEnv "OBELISK_FRONTEND_PACKAGE"
   exe <- fromMaybe package <$> lookupEnv "OBELISK_FRONTEND_EXE"
   pure (package <> ":exe:" <> exe)
+
+-- | The directories of the frontend and backend packages, relative to the
+-- project root. The nix shell exports @OBELISK_FRONTEND_DIR@ and
+-- @OBELISK_BACKEND_DIR@ from @obelisk.packages@.
+frontendDir, backendDir :: IO FilePath
+frontendDir = fromMaybe "frontend" <$> lookupEnv "OBELISK_FRONTEND_DIR"
+backendDir = fromMaybe "backend" <$> lookupEnv "OBELISK_BACKEND_DIR"
 
 -- | Map a Cabal 'OptimisationLevel' to cabal-level optimization flags.
 -- Uses @-O@ rather than @--ghc-options=-O@ so that cabal's build directory

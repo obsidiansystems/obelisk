@@ -19,7 +19,7 @@ import System.FilePath ((</>))
 import System.IO (hPutStrLn, stderr)
 import System.Process (CreateProcess (..), proc, readCreateProcess, waitForProcess, withCreateProcess)
 
-import Obelisk.Setup.Utils (crossCabalArgs, findProjectRoot, frontendExeTarget, optLevelFlags, strip, symlink)
+import Obelisk.Setup.Utils (crossCabalArgs, findProjectRoot, frontendDir, frontendExeTarget, optLevelFlags, strip, symlink)
 
 main :: IO ()
 main =
@@ -80,8 +80,9 @@ linkFrontendAssets :: [String] -> IO ()
 linkFrontendAssets extraFlags = do
   projectRoot <- findProjectRoot
   (ghcjsCabal, mkArgs) <- findGhcjsCabal
+  frontend <- frontendDir
   target <- frontendExeTarget
-  let dataDir = projectRoot </> "frontend" </> "data"
+  let dataDir = projectRoot </> frontend </> "data"
       distJs = projectRoot </> "dist-js"
 
   createDirectoryIfMissing True dataDir

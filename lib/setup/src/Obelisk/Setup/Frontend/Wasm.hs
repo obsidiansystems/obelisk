@@ -26,7 +26,7 @@ import System.FilePath (takeExtension, (</>))
 import System.IO (hPutStrLn, stderr)
 import System.Process (CreateProcess (..), proc, readCreateProcess, waitForProcess, withCreateProcess)
 
-import Obelisk.Setup.Utils (crossCabalArgs, findProjectRoot, frontendExeTarget, optLevelFlags, strip, symlink)
+import Obelisk.Setup.Utils (crossCabalArgs, findProjectRoot, frontendDir, frontendExeTarget, optLevelFlags, strip, symlink)
 
 main :: IO ()
 main =
@@ -107,10 +107,11 @@ assembleAndLinkFrontend :: [String] -> IO ()
 assembleAndLinkFrontend extraFlags = do
   projectRoot <- findProjectRoot
   (wasmCabal, mkArgs) <- findWasmCabal
+  frontend <- frontendDir
   target <- frontendExeTarget
   let distWasm = projectRoot </> "dist-wasm"
       jsexeDir = distWasm </> "frontend.jsexe"
-      dataDir = projectRoot </> "frontend" </> "data"
+      dataDir = projectRoot </> frontend </> "data"
       inRoot cmd args = (proc cmd args) {cwd = Just projectRoot}
 
   -- Find the compiled .wasm binary
