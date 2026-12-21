@@ -516,13 +516,23 @@ in {
       export HOOGLE_PIDFILE="''${TMPDIR:-/tmp}/ob-hoogle.pid"
       HOOGLE_REFSFILE="''${TMPDIR:-/tmp}/ob-hoogle.refs"
       echo $$ >> "$HOOGLE_REFSFILE"
-      trap '
-        sed -i "/^'$$'$/d" "$HOOGLE_REFSFILE"
+      _obelisk_stop_hoogle() {
+        sed -i "/^$$\$/d" "$HOOGLE_REFSFILE"
         if [ ! -s "$HOOGLE_REFSFILE" ] && [ -f "$HOOGLE_PIDFILE" ]; then
           kill "$(cat "$HOOGLE_PIDFILE")" 2>/dev/null
           rm -f "$HOOGLE_PIDFILE" "$HOOGLE_REFSFILE"
         fi
-      ' EXIT
+      }
+      # Keep the EXIT trap that is already set: direnv exports the
+      # environment of the shell from its own EXIT trap, so replacing it
+      # leaves a direnv environment without the shell. `trap -p` prints the
+      # trap as: trap -- 'COMMAND' EXIT.
+      _obelisk_save_exit_trap() {
+        eval "set -- $(trap -p EXIT)"
+        _obelisk_previous_exit_trap=''${3:-}
+      }
+      _obelisk_save_exit_trap
+      trap '_obelisk_stop_hoogle; eval "$_obelisk_previous_exit_trap"' EXIT
     '';
   };
 }
