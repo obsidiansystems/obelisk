@@ -126,6 +126,12 @@ Enter the nix shell to get all build tools (GHC, cabal, cross-compilers, hoogle)
 nix-shell -A haskell-nix  # or: nix develop
 ```
 
+For experimental per-module Wasm builds on x86_64 Linux, use
+`nix-shell -A sandstone` or `nix develop .#sandstone`. This requires a Nix
+2.36+ daemon with dynamic/content-addressed derivations and `builder-rpc-v0`.
+Native Setup hooks still run locally; production builds are unchanged.
+See [Sandstone Wasm builds](docs/sandstone-wasm.md) for requirements and limits.
+
 ### ob-init
 
 Scaffold a new Obelisk project from the skeleton template into a fresh directory:

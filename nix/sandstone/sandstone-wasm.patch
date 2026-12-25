@@ -1,0 +1,31 @@
+diff --git a/sandstone/src/Sandstone/CompileModules.hs b/sandstone/src/Sandstone/CompileModules.hs
+index 275fed0..40d6ac9 100644
+--- a/sandstone/src/Sandstone/CompileModules.hs
++++ b/sandstone/src/Sandstone/CompileModules.hs
+@@ -90,6 +90,8 @@ data ExternalInterface = ExternalInterface
+ 
+ data CompileOptions = CompileOptions
+   { ghcPath :: SingleDerivedPath
++  , ghcProgramName :: Text
++  -- ^ The unversioned executable in the installation's @bin@ directory.
+   , bashPath :: SingleDerivedPath
+   , coreutilsPath :: SingleDerivedPath
+   , buildPlatform :: Text
+@@ -216,7 +218,7 @@ writeModuleDerivation log storeDir ops options sourceRoot sourcePath moduleInput
+     let compileCommands call =
+           let flagCount = T.pack (show (length (moduleCompileFlags call)))
+           in
+-            [ ghc <> textWithoutContext ("/bin/ghc -c " <> shellQuote relativeSource <> " \"${@:1:" <> flagCount <> "}\"")
++            [ ghc <> textWithoutContext ("/bin/" <> shellQuote (ghcProgramName options) <> " -c " <> shellQuote relativeSource <> " \"${@:1:" <> flagCount <> "}\"")
+             , textWithoutContext ("shift " <> flagCount)
+             ]
+               <> map textWithoutContext (concatMap copyOutputs (moduleCompileOutputs call))
+@@ -330,7 +332,7 @@ writeSourceDerivation storeDir ops options sourceRoot sourcePath calls = do
+               argumentCount = T.pack (show (length (sourceCompileArguments call)))
+           in
+             [ textWithoutContext $ "mkdir -p \"$(dirname " <> objectFile <> ")\""
+-            , ghc <> textWithoutContext ("/bin/ghc \"${@:1:" <> argumentCount <> "}\"")
++            , ghc <> textWithoutContext ("/bin/" <> shellQuote (ghcProgramName options) <> " \"${@:1:" <> argumentCount <> "}\"")
+             ]
+             <> map textWithoutContext
+               [ "shift " <> argumentCount

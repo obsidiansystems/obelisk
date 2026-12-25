@@ -3,6 +3,7 @@
     self.submodules = true;
 
     nix-haskell.url = ./deps/nix-haskell;
+    cabal-sandstone.url = "github:parenthetical/cabal-sandstone/c4900ab19251b2197fcd7e918553f118cd3b39bb";
 
     reflex-dom = {
       url = ./deps/reflex-dom;
@@ -44,6 +45,8 @@
         in {
           default = shells.haskell-nix;
           inherit (shells) nixpkgs;
+        } // lib.optionalAttrs (system == "x86_64-linux") {
+          inherit (shells) sandstone;
         });
 
       # Scaffold a new project without cloning obelisk by hand:

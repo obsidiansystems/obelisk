@@ -1,0 +1,494 @@
+diff --git a/cabal-sandstone/cabal-sandstone.cabal b/cabal-sandstone/cabal-sandstone.cabal
+index 152a782..a76ecd3 100644
+--- a/cabal-sandstone/cabal-sandstone.cabal
++++ b/cabal-sandstone/cabal-sandstone.cabal
+@@ -21,6 +21,7 @@ library
+     CabalSandstone.BuildSpec
+     CabalSandstone.BuildUnits
+     CabalSandstone.CompilerDescription
++    CabalSandstone.CompilerPrograms
+     CabalSandstone.Derivations
+     CabalSandstone.GeneratedDerivations
+     CabalSandstone.GhcArguments
+diff --git a/cabal-sandstone/src/CabalSandstone/BuildUnits.hs b/cabal-sandstone/src/CabalSandstone/BuildUnits.hs
+index cc0d447..a855673 100644
+--- a/cabal-sandstone/src/CabalSandstone/BuildUnits.hs
++++ b/cabal-sandstone/src/CabalSandstone/BuildUnits.hs
+@@ -605,10 +605,13 @@ planUnits installPlan =
+ plannedGhc :: ElaboratedSharedConfig -> IO SingleDerivedPath
+ plannedGhc sharedConfig = do
+   compilerPath <- case lookupProgram ghcProgram (pkgConfigCompilerProgs sharedConfig) of
+-    Just configured -> canonicalizePath (programPath configured)
++    Just configured -> pure (programPath configured)
+     Nothing -> fail "cabal's plan doesn't name ghc"
+-  either (\_ -> fail $ "the compiler is not in the Nix store: " <> compilerPath) (pure . opaque) $
+-    storeObjectOf (T.pack compilerPath)
++  let fromStorePath path = either (\_ -> fail $ "the compiler is not in the Nix store: " <> path) (pure . opaque) $
++        storeObjectOf (T.pack path)
++  case storeObjectOf (T.pack compilerPath) of
++    Right compilerStoreObject -> pure (opaque compilerStoreObject)
++    Left _ -> fromStorePath =<< canonicalizePath compilerPath
+ 
+ -- | The request that cabal writes to the standard input.
+ readRequest :: (Binary.Binary request, Structured request) => IO request
+diff --git a/cabal-sandstone/src/CabalSandstone/CompilerDescription.hs b/cabal-sandstone/src/CabalSandstone/CompilerDescription.hs
+index dbf4943..1a28bd0 100644
+--- a/cabal-sandstone/src/CabalSandstone/CompilerDescription.hs
++++ b/cabal-sandstone/src/CabalSandstone/CompilerDescription.hs
+@@ -9,26 +9,27 @@ module CabalSandstone.CompilerDescription
+   , builderVerbosity
+   ) where
+ 
+-import Control.Monad (when)
++import Control.Monad (filterM, when)
+ import Distribution.Client.IndexUtils (getInstalledPackages)
+ import Distribution.Client.ProjectBuilding.BuildBackend qualified as BuildBackend
+ import Distribution.Pretty (prettyShow)
+ import Distribution.Simple.Compiler (Compiler, CompilerFlavor (GHC), PackageDBX (GlobalPackageDB), compilerId, compilerVersion)
+ import Distribution.Simple.Configure (configCompilerEx)
+ import Distribution.Simple.PackageIndex (InstalledPackageIndex)
+-import Distribution.Simple.Program.Db (ProgramDb, configureAllKnownPrograms, defaultProgramDb)
++import Distribution.Simple.Program.Db (ProgramDb, configureAllKnownPrograms, defaultProgramDb, userSpecifyPaths)
+ import Distribution.System (Platform)
+ import Distribution.Verbosity (Verbosity, defaultVerbosityHandles, mkVerbosity, normal)
+ import Distribution.Version (mkVersion)
+ import Data.List qualified as List
+ import Data.Text qualified as T
++import System.Directory (doesFileExist)
+ import System.Environment (getEnv, setEnv)
+ import System.Exit (die)
+-import System.FilePath ((</>))
+ import System.Nix.Derivation (DerivationOutputs)
+ import System.Nix.DerivedPath (SingleDerivedPath)
+ import Sandstone.StringContext (ContextDerivation)
+ 
++import CabalSandstone.CompilerPrograms
+ import CabalSandstone.Derivations (BuilderKind (CompilerDescriptionBuilder), Builders, OutputKind (ValueOutput), argumentLines, builderDerivation, fromArgumentLines, rendered)
+ import CabalSandstone.SystemDependencies
+ import CabalSandstone.Tools (Tools)
+@@ -67,12 +68,17 @@ compilerDescriptionBuilder = do
+   systemDependencies <- fromArgumentLines . T.pack <$> getEnv "systemDependencies"
+   searchPath <- getEnv "PATH"
+   setEnv "PATH" $ List.intercalate ":" (searchPath : map T.unpack (programDirectories systemDependencies))
++  compilerPrograms <- findCompilerPrograms ghc
++  auxiliaryPrograms <- filterM (doesFileExist . snd)
++    [ (name, compilerProgram compilerPrograms name)
++    | name <- ["hsc2hs", "haddock", "hpc", "runghc"]
++    ]
+   (configuredCompiler, configuredPlatform, compilerProgramDb) <-
+     configCompilerEx
+       (Just GHC)
+-      (Just (ghc </> "bin/ghc"))
+-      (Just (ghc </> "bin/ghc-pkg"))
+-      defaultProgramDb
++      (Just (compilerGhc compilerPrograms))
++      (Just (compilerGhcPkg compilerPrograms))
++      (userSpecifyPaths auxiliaryPrograms defaultProgramDb)
+       builderVerbosity
+   requireSupportedCompiler configuredCompiler
+   configuredProgramDb <- configureAllKnownPrograms builderVerbosity compilerProgramDb
+diff --git a/cabal-sandstone/src/CabalSandstone/ExtraSources.hs b/cabal-sandstone/src/CabalSandstone/ExtraSources.hs
+index 8f1eae3..a762acb 100644
+--- a/cabal-sandstone/src/CabalSandstone/ExtraSources.hs
++++ b/cabal-sandstone/src/CabalSandstone/ExtraSources.hs
+@@ -30,6 +30,7 @@ import Sandstone.CompileModules
+ import Sandstone.RemoteStore
+ import Sandstone.WriteDerivation (StoreOperations (..), bad, bashBuilderScript, object, out, outputsFromList)
+ 
++import CabalSandstone.CompilerPrograms
+ import CabalSandstone.Derivations
+ import CabalSandstone.ExtraSourceObjects (extraSourceObjectsScript)
+ import CabalSandstone.GhcArguments (callArguments)
+@@ -76,6 +77,7 @@ extraSourcesPlanBuilder = do
+       storePathsFromEnvironment variable =
+         traverse (either fail pure . parseStorePath) . fromArgumentLines . T.pack =<< getEnv variable
+   ghc <- storePathFromEnvironment "ghc"
++  compilerPrograms <- findCompilerPrograms (T.unpack (contextText (renderStorePath ghc)))
+   skeletonDirectory <- T.pack <$> getEnv "skeleton"
+   skeleton <- either fail pure (storeObjectOf skeletonDirectory)
+   let skeletonSubpath = T.dropWhile (== '/') (T.drop (T.length (contextText (renderStorePath skeleton))) skeletonDirectory)
+@@ -106,6 +108,7 @@ extraSourcesPlanBuilder = do
+   indexOrError <- runBuilderRpc connection $ do
+     let options = CompileOptions
+           { ghcPath = opaque ghc
++          , ghcProgramName = T.pack (compilerGhcName compilerPrograms)
+           , bashPath = opaque (bash tools)
+           , coreutilsPath = opaque (coreutils tools)
+           , buildPlatform = platform
+diff --git a/cabal-sandstone/src/CabalSandstone/InstallUnit.hs b/cabal-sandstone/src/CabalSandstone/InstallUnit.hs
+index 9a70cc7..414139c 100644
+--- a/cabal-sandstone/src/CabalSandstone/InstallUnit.hs
++++ b/cabal-sandstone/src/CabalSandstone/InstallUnit.hs
+@@ -18,6 +18,7 @@ module CabalSandstone.InstallUnit
+   , parseBuildType
+   , firstProgramDirectories
+   , configureArgumentsFor
++  , compilerConfigureArguments
+   , useProgramsAndSystemDependencies
+   , haddockDirectory
+   ) where
+@@ -39,16 +40,19 @@ import Distribution.Parsec (eitherParsec)
+ import Distribution.Simple (defaultMainWithSetupHooksArgs)
+ import Distribution.Simple.Utils (tryFindPackageDesc)
+ import Distribution.Types.BuildType (BuildType (Simple))
++import Distribution.Types.LocalBuildInfo (hostPlatform)
+ import Distribution.Verbosity (defaultVerbosityHandles)
++import Distribution.Simple.BuildPaths (exeExtension)
+ import Distribution.Simple.Compiler (PackageDBX (GlobalPackageDB, SpecificPackageDB))
+-import Distribution.Simple.Configure (getPersistBuildConfig, replacePackageDatabases, writePersistBuildConfig)
++import Distribution.Simple.Configure (getPersistBuildConfig, replacePackageDatabases, tryGetPersistBuildConfig, writePersistBuildConfig)
+ import Distribution.Utils.Path (makeSymbolicPath, relativeSymbolicPath)
+ import System.Directory
+ import System.Environment (getEnv, setEnv)
+-import System.FilePath (takeDirectory, (</>))
++import System.FilePath (takeDirectory, (<.>), (</>))
+ import System.Process (callProcess)
+ 
+ import CabalSandstone.CompilerDescription (builderVerbosity)
++import CabalSandstone.CompilerPrograms
+ import CabalSandstone.Derivations (argumentLines, fromArgumentLines)
+ import CabalSandstone.ExtraSourceObjects (readExtraSourceObjects)
+ import CabalSandstone.SourceFiles (PackageSourceInput, copyPackageSource, packageSourceEnvironment, readPackageSourceInput)
+@@ -152,8 +156,8 @@ placeholderPrefix :: Text -> Text
+ placeholderPrefix name = "/nix/store/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee-" <> name
+ 
+ -- | The arguments of a configure call of a unit: those from cabal's
+--- plan, then the prefix, the package databases and the compiler. The
+--- plan's arguments name a compiler too, and the last one counts.
++-- plan, then the prefix and the package databases. The builder appends
++-- 'compilerConfigureArguments', so they override the plan's compiler.
+ --
+ -- -fobject-determinism keeps an object independent of the order in which
+ -- ghc numbers its internal names. That order changes with parallel
+@@ -162,20 +166,25 @@ placeholderPrefix name = "/nix/store/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee-" <> name
+ configureArgumentsFor
+   :: Text
+   -- ^ The name of the unit's install derivation.
+-  -> ContextText
+-  -- ^ The store path of @ghc@.
+   -> [ContextText]
+   -- ^ The arguments from cabal's plan.
+   -> ContextText
+   -- ^ The package database of the unit's dependencies.
+   -> [ContextText]
+-configureArgumentsFor name ghc planArguments packageDatabase =
++configureArgumentsFor name planArguments packageDatabase =
+   planArguments
+     <> ["--prefix=" <> textWithoutContext (placeholderPrefix name), "--package-db=clear", "--package-db=global"]
+     <> ["--package-db=" <> packageDatabase]
+-    <> ["--with-ghc=" <> ghc <> "/bin/ghc", "--with-ghc-pkg=" <> ghc <> "/bin/ghc-pkg"]
+     <> ["--ghc-option=-fobject-determinism"]
+ 
++-- | Configure with the actual executables of the installation, which are
++-- target-prefixed for a cross compiler.
++compilerConfigureArguments :: CompilerPrograms -> [Text]
++compilerConfigureArguments programs =
++  [ "--with-ghc=" <> T.pack (compilerGhc programs)
++  , "--with-ghc-pkg=" <> T.pack (compilerGhcPkg programs)
++  ]
++
+ -- | Put the build tools and the programs of the system dependencies on
+ -- @PATH@, after the given directories, and set the variables that make
+ -- @pkg-config@ and the C compiler find the unit's pkg-config modules and
+@@ -241,9 +250,9 @@ installUnitBuilder = do
+   haddockArguments <- fromArgumentLines . T.pack <$> getEnv "haddockArguments"
+   outputPath <- getEnv "out"
+   buildTop <- getEnv "NIX_BUILD_TOP"
++  compilerPrograms <- findCompilerPrograms ghc
+ 
+-  let ghcBin = ghc </> "bin"
+-      work = buildTop </> "work"
++  let work = buildTop </> "work"
+       destination = buildTop </> "destination"
+       registration = buildTop </> "package-registration"
+       prefix = T.unpack (placeholderPrefix name)
+@@ -270,13 +279,13 @@ installUnitBuilder = do
+                   <> concat [["-package-db", setupPackageDatabasePath] | not (null setupPackageDatabasePath)]
+                   <> concat [["-package-id", T.unpack packageId] | packageId <- setupPackageIdArguments]
+           setupExecutable = buildTop </> "Setup"
+-      callProcess (ghcBin </> "ghc") $
++      callProcess (compilerGhc compilerPrograms) $
+         ["--make", "-outputdir", buildTop </> "setup-objects", "-o", setupExecutable, setupSource]
+           <> setupPackageArguments
+       pure (callProcess setupExecutable . map T.unpack)
+ 
+   if null unitConfigurationPath
+-    then runSetup ("configure" : configureArguments)
++    then runSetup ("configure" : configureArguments <> systemDependencyConfigureArguments systemDependencies <> compilerConfigureArguments compilerPrograms)
+     else takeConfiguredUnit configuredBuildDirectoryPath unitConfigurationPath installedPackageDatabasePath
+   when isBuiltPerModule $ do
+     createDirectoryIfMissing True outputDirectory
+@@ -348,10 +357,13 @@ takeConfiguredUnit buildDirectory configurationDirectory packageDatabase = do
+ 
+ -- | @Setup copy@ doesn't install test suites and benchmarks, so copy their
+ -- executables to @bin@. A detailed test suite runs a stub executable. Read the
+--- package description rather than setup-config, which an older Setup writes
+--- with an incompatible Cabal.
++-- package description for their names. An older Setup can write setup-config
++-- with an incompatible Cabal, so retain the native extension default when it
++-- can't be read for the target platform.
+ copyTestAndBenchmarkExecutables :: FilePath -> IO ()
+ copyTestAndBenchmarkExecutables outputPath = do
++  configured <- tryGetPersistBuildConfig Nothing (makeSymbolicPath "dist")
++  let extension = either (const "") (exeExtension . hostPlatform) configured
+   packageFile <- tryFindPackageDesc builderVerbosity Nothing
+   package <- readGenericPackageDescription builderVerbosity Nothing (relativeSymbolicPath packageFile)
+   let packageDescription = flattenPackageDescription package
+@@ -364,11 +376,11 @@ copyTestAndBenchmarkExecutables outputPath = do
+           ]
+           ++ [prettyShow benchmarkName | benchmarkName <- Map.keys (benchmarks components)]
+   forM_ executableNames $ \name -> do
+-    let built = "dist" </> "build" </> name </> name
++    let built = "dist" </> "build" </> name </> name <.> extension
+     exists <- doesFileExist built
+     when exists $ do
+       createDirectoryIfMissing True (outputPath </> "bin")
+-      callProcess "cp" [built, outputPath </> "bin" </> name]
++      callProcess "cp" [built, outputPath </> "bin" </> name <.> extension]
+ 
+ -- | Replace every occurrence of a byte string in the regular files of
+ -- a directory tree. The replacement has the same length, so offsets in
+diff --git a/cabal-sandstone/src/CabalSandstone/PackageDatabase.hs b/cabal-sandstone/src/CabalSandstone/PackageDatabase.hs
+index de6fcc9..b37d92a 100644
+--- a/cabal-sandstone/src/CabalSandstone/PackageDatabase.hs
++++ b/cabal-sandstone/src/CabalSandstone/PackageDatabase.hs
+@@ -20,6 +20,7 @@ import System.FilePath (takeExtension, (</>))
+ import Sandstone.StringContext (ContextText)
+ 
+ import CabalSandstone.CompilerDescription (builderVerbosity)
++import CabalSandstone.CompilerPrograms (compilerGhcPkg, findCompilerPrograms)
+ import CabalSandstone.Derivations (argumentLines, fromArgumentLines)
+ 
+ -- | An entry that names @${pkgroot}@ resolves it against the database's
+@@ -46,5 +47,6 @@ packageDatabaseBuilder = do
+       when linkedAlready $
+         fail $ "two of the package databases' directories have the entry " <> entry <> ", the second is " <> directory
+       createFileLink (directory </> entry) link
+-  let ghcPkg = simpleConfiguredProgram "ghc-pkg" (FoundOnSystem (ghc </> "bin/ghc-pkg"))
++  compilerPrograms <- findCompilerPrograms ghc
++  let ghcPkg = simpleConfiguredProgram "ghc-pkg" (FoundOnSystem (compilerGhcPkg compilerPrograms))
+   HcPkg.recache ghcPkg builderVerbosity Nothing (SpecificPackageDB (makeSymbolicPath outputPath))
+diff --git a/cabal-sandstone/src/CabalSandstone/Project.hs b/cabal-sandstone/src/CabalSandstone/Project.hs
+index e0dcc2b..b22db08 100644
+--- a/cabal-sandstone/src/CabalSandstone/Project.hs
++++ b/cabal-sandstone/src/CabalSandstone/Project.hs
+@@ -457,7 +457,7 @@ projectBuilder = do
+                           { installGhc = ghcText
+                           , installSource = source
+                           , installConfiguration = ConfigureWith $
+-                              configureArgumentsFor unitName ghcText
++                              configureArgumentsFor unitName
+                                 (planArguments $ case inLibraryBuildTypeOf spec of
+                                   Just _ -> UnderstoodByThisProgram
+                                   Nothing -> UnderstoodByCabalVersion (setupCabalVersionOf compilerCabalVersion spec))
+diff --git a/cabal-sandstone/src/CabalSandstone/SystemDependencies.hs b/cabal-sandstone/src/CabalSandstone/SystemDependencies.hs
+index e513e5a..a35218a 100644
+--- a/cabal-sandstone/src/CabalSandstone/SystemDependencies.hs
++++ b/cabal-sandstone/src/CabalSandstone/SystemDependencies.hs
+@@ -3,6 +3,7 @@
+ -- @.pc@ file, and programs.
+ module CabalSandstone.SystemDependencies
+   ( searchPathVariables
++  , systemDependencyConfigureArguments
+   , programDirectories
+   ) where
+ 
+@@ -13,6 +14,15 @@ import Data.Text qualified as T
+ programDirectories :: [Text] -> [Text]
+ programDirectories = map (<> "/bin")
+ 
++-- | Cabal configure arguments that put every system dependency's headers
++-- and libraries in the recorded build configuration, independently of
++-- compiler-wrapper environment hooks.
++systemDependencyConfigureArguments :: [Text] -> [Text]
++systemDependencyConfigureArguments = concatMap $ \dependency ->
++  [ "--extra-lib-dirs=" <> dependency <> "/lib"
++  , "--extra-include-dirs=" <> dependency <> "/include"
++  ]
++
+ -- | The variables that make @pkg-config@ and the C compiler find the
+ -- libraries: those of the given pkg-config directories, then the
+ -- system dependencies.
+diff --git a/cabal-sandstone/src/CabalSandstone/UnitPlan.hs b/cabal-sandstone/src/CabalSandstone/UnitPlan.hs
+index 33d1489..2b132bb 100644
+--- a/cabal-sandstone/src/CabalSandstone/UnitPlan.hs
++++ b/cabal-sandstone/src/CabalSandstone/UnitPlan.hs
+@@ -70,12 +70,14 @@ import Sandstone.RemoteStore
+ import Sandstone.WriteDerivation (StoreOperations (..), bad, out)
+ 
+ import CabalSandstone.CompilerDescription (builderVerbosity)
++import CabalSandstone.CompilerPrograms
+ import CabalSandstone.Derivations
+ import CabalSandstone.ExtraSources (extraSourceCommandsName)
+ import CabalSandstone.SourceFiles (PackageSourceInput (..), copyPackageSource, packageSourceEnvironment, readPackageSourceInput)
+ import CabalSandstone.GhcArguments
+ import CabalSandstone.InstallUnit
+ import CabalSandstone.ModuleMap
++import CabalSandstone.SystemDependencies (systemDependencyConfigureArguments)
+ import CabalSandstone.Tools
+ 
+ -- | A library that the unit depends on, directly or not, which isn't
+@@ -228,6 +230,7 @@ configureUnitBuilder = do
+   configurationPath <- getEnv "configuration"
+   registrationUnitName <- getEnv "registrationUnitName"
+   buildTop <- getEnv "NIX_BUILD_TOP"
++  compilerPrograms <- findCompilerPrograms (T.unpack ghc)
+   let work = buildTop </> "work"
+       commandsFile = buildTop </> "haskell-module-commands"
+       spliceCommandsFile = buildTop </> spliceCommandsName
+@@ -241,9 +244,11 @@ configureUnitBuilder = do
+     -- The skeleton doesn't have the Haskell modules, so Cabal finds them
+     -- in this list.
+     runCabalWithHooks buildType $ "configure" : ("--package-files=" <> T.pack packageFileList) : map contextText
+-      (configureArgumentsFor installName (textWithoutContext ghc)
++      (configureArgumentsFor installName
+         (map textWithoutContext planConfigureArguments)
+         (textWithoutContext dependencyPackageDatabase))
++        <> systemDependencyConfigureArguments systemDependencies
++        <> compilerConfigureArguments compilerPrograms
+     runCabalWithHooks buildType
+       [ "build"
+       , "--write-haskell-module-commands=" <> T.pack commandsFile
+@@ -426,11 +431,11 @@ unitPlanBuilder = do
+     pure (plannedDependencyName dependency, moduleMap)
+ 
+   let ghcText = renderStorePath ghc
+-      ghcBin = T.unpack (contextText ghcText) </> "bin"
+       workingDirectoryName = "work"
+       work = buildTop </> workingDirectoryName
+       haskellModuleCommands = configuredDirectory </> "haskell-module-commands"
+       programInputs = buildTools <> systemDependencies
++  compilerPrograms <- findCompilerPrograms (T.unpack (contextText ghcText))
+ 
+   -- Cabal runs preprocessors, and ghc runs the programs that a module
+   -- names with -pgmF. Like the configure derivation, they find the library
+@@ -472,7 +477,7 @@ unitPlanBuilder = do
+     moduleGraphMakefile <- case recordedCalls of
+       [] -> pure ""
+       firstCall : _ -> do
+-        callProcess (ghcBin </> "ghc") $
++        callProcess (compilerGhc compilerPrograms) $
+           ["-M", "-include-pkg-deps", "-include-cpp-deps", "-dep-makefile", buildTop </> "module-graph.mk"]
+             <> moduleGraphArguments firstCall
+         T.readFile (buildTop </> "module-graph.mk")
+@@ -612,6 +617,7 @@ unitPlanBuilder = do
+ 
+     let options = CompileOptions
+           { ghcPath = opaque ghc
++          , ghcProgramName = T.pack (compilerGhcName compilerPrograms)
+           , bashPath = opaque (bash tools)
+           , coreutilsPath = opaque (coreutils tools)
+           , buildPlatform = platform
+diff --git a/default.nix b/default.nix
+index c8693de..4f3e9f0 100644
+--- a/default.nix
++++ b/default.nix
+@@ -287,4 +287,19 @@ rec {
+   # The compiler that the tests pass to cabal-sandstone as a deriving path,
+   # and the default of the cabal-sandstone package.
+   testGhc = pkgs.haskell.compiler.ghc9141;
++
++  # A compiler environment whose extra package database only its wrappers
++  # name, exposed through target-prefixed executable names. The package is
++  # deliberately native: this tests executable discovery and preservation
++  # of compiler wrappers, not WebAssembly code generation.
++  testPrefixedGhc =
++    let compiler = pkgs.haskell.packages.ghc914.ghcWithPackages (packages: [packages.split]);
++    in pkgs.runCommand "prefixed-test-ghc" {} ''
++      mkdir -p $out/bin
++      for tool in ghc ghc-pkg hsc2hs haddock hpc runghc; do
++        if [ -e ${compiler}/bin/$tool ]; then
++          ln -s ${compiler}/bin/$tool $out/bin/test-target-$tool
++        fi
++      done
++    '';
+ }
+diff --git a/cabal-sandstone/src/CabalSandstone/CompilerPrograms.hs b/cabal-sandstone/src/CabalSandstone/CompilerPrograms.hs
+new file mode 100644
+index 0000000..341cf6b
+--- /dev/null
++++ b/cabal-sandstone/src/CabalSandstone/CompilerPrograms.hs
+@@ -0,0 +1,49 @@
++-- | The executable names of a GHC installation. A cross compiler uses
++-- its target prefix on GHC and its companion programs.
++module CabalSandstone.CompilerPrograms
++  ( CompilerPrograms (..)
++  , findCompilerPrograms
++  , compilerProgram
++  ) where
++
++import Control.Monad (unless)
++import Data.List qualified as List
++import System.Directory (doesFileExist, listDirectory)
++import System.FilePath (takeDirectory, (</>))
++
++data CompilerPrograms = CompilerPrograms
++  { compilerGhc :: FilePath
++  , compilerGhcPkg :: FilePath
++  , compilerGhcName :: FilePath
++  , compilerPrefix :: FilePath
++  } deriving (Eq, Show)
++
++-- | Find an installation's unversioned GHC and its matching ghc-pkg. A
++-- compiler environment can also contain unprefixed tools, so a single
++-- target-prefixed GHC takes precedence over @bin/ghc@.
++findCompilerPrograms :: FilePath -> IO CompilerPrograms
++findCompilerPrograms ghc = do
++  let bin = ghc </> "bin"
++  entries <- listDirectory bin
++  ghcName <- case List.sort [entry | entry <- entries, "-ghc" `List.isSuffixOf` entry] of
++    [crossGhc] -> pure crossGhc
++    [] | "ghc" `elem` entries -> pure "ghc"
++       | otherwise -> fail $ "no unversioned GHC executable in " <> bin
++    crossGhcs -> fail $ "multiple target-prefixed GHC executables in " <> bin <> ": " <> List.intercalate ", " crossGhcs
++  let prefix = take (length ghcName - 3) ghcName
++      programs = CompilerPrograms
++        { compilerGhc = bin </> ghcName
++        , compilerGhcPkg = bin </> prefix <> "ghc-pkg"
++        , compilerGhcName = ghcName
++        , compilerPrefix = prefix
++        }
++  ghcExists <- doesFileExist (compilerGhc programs)
++  unless ghcExists $ fail $ "GHC executable does not exist: " <> compilerGhc programs
++  ghcPkgExists <- doesFileExist (compilerGhcPkg programs)
++  unless ghcPkgExists $ fail $ "the package database tool of " <> compilerGhc programs <> " does not exist: " <> compilerGhcPkg programs
++  pure programs
++
++-- | A companion program with the same target prefix as GHC.
++compilerProgram :: CompilerPrograms -> FilePath -> FilePath
++compilerProgram programs name =
++  takeDirectory (compilerGhc programs) </> compilerPrefix programs <> name
+diff --git a/test/prefixed-compiler.sh b/test/prefixed-compiler.sh
+new file mode 100755
+index 0000000..06233cd
+--- /dev/null
++++ b/test/prefixed-compiler.sh
+@@ -0,0 +1,28 @@
++#!/usr/bin/env bash
++# Builds through the backend with a native compiler environment exposed only
++# through target-prefixed executable names. Its split package is visible only
++# through the compiler wrappers' package database, so resolving the wrappers
++# to the underlying compiler makes the build fail. This tests cross-compiler
++# naming and compiler-wrapper preservation without claiming a wasm build.
++#
++# Usage: test/prefixed-compiler.sh
++set -euo pipefail
++
++repository=$(cd "$(dirname "$0")/.." && pwd)
++scratch=$(mktemp -d)
++trap 'rm -rf "$scratch"' EXIT
++source "$repository/test/lib.sh"
++
++tool=$(nix-build "$repository" -A cabal-sandstone --no-out-link)
++cabal=$(nix-build "$repository" -A cabal-fork --no-out-link)/bin/cabal
++ghc_derivation=$(nix-instantiate "$repository" -A testPrefixedGhc)
++
++cp -r "$repository/test/fixtures/hackage-dependency" "$scratch/project"
++export CABAL_DIR=$scratch/cabal
++export CABAL_BUILD_BACKEND=$tool/bin/cabal-sandstone-build-backend
++export CABAL_SANDSTONE_GHC="$ghc_derivation^out"
++
++(cd "$scratch/project" && "$cabal" build all) > "$scratch/build.log" 2>&1 || { cat "$scratch/build.log"; exit 1; }
++expect_compiled "$scratch/build.log" "Main "
++expect_output "$(readlink -f "$scratch/project/dist-newstyle/build-backend/result/words-0.1-inplace-words/bin/words")" '["one","two","three"]'
++echo "ok: target-prefixed compiler wrappers built and linked the package"
