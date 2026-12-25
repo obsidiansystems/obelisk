@@ -4,8 +4,8 @@
 { config, options, lib, pkgs, system, nix-haskell-patches, ... }:
 
 let obeliskLib = import ./lib.nix {
-      inherit system;
-      inputs = config.inputs;
+      inherit system pkgs;
+      inputs = removeAttrs config.inputs [ "pkgs" ];
     };
 
     perDriver = obeliskLib.perDriver config;
@@ -283,15 +283,20 @@ in {
   config = {
     _module.args.obeliskLib = obeliskLib;
 
-    overlays = [
-      (final: prev: {
-        inputs.pkgs = prev.inputs.pkgs.appendOverlays (builtins.attrValues (import ./overlays.nix));
-      })
-    ];
+    _module.args.pkgs = import config.inputs.nixpkgs {
+      inherit system;
+      overlays = builtins.attrValues (import ./overlays.nix);
+    };
 
     inherit (obeliskLib) extraCabalProject;
     # source-repository-packages disabled; using optional-packages in cabal.project instead.
     # inherit (obeliskLib) source-repository-packages;
+
+    haskell-nix.nixpkgsArgs =
+      let nixpkgsArgs = config.haskell-nix.input.nixpkgsArgs;
+      in nixpkgsArgs // {
+        overlays = nixpkgsArgs.overlays ++ [ (import ./wasm-libcxx-pic.nix) ];
+      };
 
     optimizations.all = lib.mkDefault true;
 

@@ -133,7 +133,7 @@ index 9a70cc7..414139c 100644
  import Distribution.Types.BuildType (BuildType (Simple))
 +import Distribution.Types.LocalBuildInfo (hostPlatform)
  import Distribution.Verbosity (defaultVerbosityHandles)
-+import Distribution.Simple.BuildPaths (exeExtension)
++import Distribution.Simple.BuildPaths qualified as BuildPaths
  import Distribution.Simple.Compiler (PackageDBX (GlobalPackageDB, SpecificPackageDB))
 -import Distribution.Simple.Configure (getPersistBuildConfig, replacePackageDatabases, writePersistBuildConfig)
 +import Distribution.Simple.Configure (getPersistBuildConfig, replacePackageDatabases, tryGetPersistBuildConfig, writePersistBuildConfig)
@@ -230,7 +230,7 @@ index 9a70cc7..414139c 100644
  copyTestAndBenchmarkExecutables :: FilePath -> IO ()
  copyTestAndBenchmarkExecutables outputPath = do
 +  configured <- tryGetPersistBuildConfig Nothing (makeSymbolicPath "dist")
-+  let extension = either (const "") (exeExtension . hostPlatform) configured
++  let extension = either (const "") (BuildPaths.exeExtension . hostPlatform) configured
    packageFile <- tryFindPackageDesc builderVerbosity Nothing
    package <- readGenericPackageDescription builderVerbosity Nothing (relativeSymbolicPath packageFile)
    let packageDescription = flattenPackageDescription package
@@ -463,7 +463,7 @@ new file mode 100755
 index 0000000..06233cd
 --- /dev/null
 +++ b/test/prefixed-compiler.sh
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,29 @@
 +#!/usr/bin/env bash
 +# Builds through the backend with a native compiler environment exposed only
 +# through target-prefixed executable names. Its split package is visible only
@@ -490,5 +490,6 @@ index 0000000..06233cd
 +
 +(cd "$scratch/project" && "$cabal" build all) > "$scratch/build.log" 2>&1 || { cat "$scratch/build.log"; exit 1; }
 +expect_compiled "$scratch/build.log" "Main "
-+expect_output "$(readlink -f "$scratch/project/dist-newstyle/build-backend/result/words-0.1-inplace-words/bin/words")" '["one","two","three"]'
++built_words=$(readlink -f "$scratch/project/dist-newstyle/build-backend/result/words-0.1-inplace-words/bin/words")
++expect_output "$("$built_words")" '["one","two","three"]'
 +echo "ok: target-prefixed compiler wrappers built and linked the package"

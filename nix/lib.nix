@@ -83,6 +83,7 @@ in rec {
     obelisk-setup = src + "/lib/setup";
     tabulation = src + "/lib/tabulation";
 
+    reflex = import ./reflex.nix;
     reflex-dom = reflex-dom-src + "/reflex-dom";
     reflex-dom-core = reflex-dom-src + "/reflex-dom-core";
     chrome-test-utils = reflex-dom-src + "/chrome-test-utils";

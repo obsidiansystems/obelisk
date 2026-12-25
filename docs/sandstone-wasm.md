@@ -41,7 +41,8 @@ named `wasm32-unknown-wasi-cabal` compatibility script:
 wasm32-unknown-wasi cabal build exe:frontend --builddir=dist-wasm
 ```
 
-The default development shells and release outputs are unchanged. The wrapper
+The default development shells and release builds retain their existing build
+backends. The wrapper
 also retains Obelisk's existing filtering of native linker flags from the Wasm
 link environment ([integration](../nix/sandstone/module.nix),
 [frontend hook](../lib/setup/src/Obelisk/Setup/Frontend/Wasm.hs),
@@ -102,6 +103,8 @@ systemDependencies = [
   pkgs.nodejs
   cross.stdenv.cc.bintools
   cross.buildPackages.llvmPackages.lld
+  (lib.getLib cross.llvmPackages.libcxx)
+  (lib.getDev cross.llvmPackages.libcxx)
 ] ++ compiler.depsBuildTarget
   ++ compiler.depsTargetTargetPropagated;
 ```
@@ -165,6 +168,12 @@ library paths, and the compiler enables shared target libraries for Wasm
 `pkgs.nodejs` keeps Node explicitly on `PATH`; it is not a substitute for the
 C toolchain, LLD, or target runtime libraries.
 
+The Wasm libc++ and libc++abi static archives must contain position-independent
+code to link into the shared libraries used by Template Haskell. Obelisk's
+[Wasm runtime overlay](../nix/wasm-libcxx-pic.nix) enables PIC for both without
+changing the native runtime. The backend also receives their library and
+header paths explicitly.
+
 ## Template Haskell, shared objects, and JSFFI
 
 The required mechanisms are present in the selected sources:
@@ -191,10 +200,14 @@ The required mechanisms are present in the selected sources:
 toolchain/Node wiring, Sandstone's version gate and per-module design, its
 Custom Setup behavior, and GHC's TH/shared/JSFFI contracts described above.
 
-**Not yet confirmed:** an end-to-end Obelisk Wasm build using the two branch
-patches, a sandboxed TH splice loading Wasm shared objects, early-cutoff
-behavior on a real frontend edit, or generation and browser execution of the
-final JSFFI bundle. Upstream has no Wasm-specific Sandstone test coverage.
-Until those checks run on a qualifying Nix 2.36 daemon, treat the shell as
-experimental and use the default shell or production release build for the
-supported path.
+**Build validation:** the skeleton's Wasm units compile and link through
+Sandstone, including Template Haskell; JSFFI extraction and browser-bundle
+assembly complete, and the native backend links and serves HTTP. A no-change
+Wasm rebuild reuses the existing executable.
+
+**Remaining limits:** browser execution and early cutoff after a source edit
+are not yet validated. GHC's Wasm interpreter can emit missing-extra-shared-lib
+warnings for libc++, libc++abi and libdl even when the skeleton build succeeds;
+Template Haskell that directly requires those shared-library symbols needs
+separate validation. Keep treating this shell as experimental, particularly
+for projects with additional system libraries or cross-built Custom packages.

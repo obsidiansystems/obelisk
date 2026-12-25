@@ -24,6 +24,8 @@ in {
           pkgs.nodejs
           cross.stdenv.cc.bintools
           cross.buildPackages.llvmPackages.lld
+          (lib.getLib cross.llvmPackages.libcxx)
+          (lib.getDev cross.llvmPackages.libcxx)
         ] ++ compiler.depsBuildTarget
           # Includes the compiler's Wasm libffi and headers. Native
           # compiler buildInputs would introduce host libraries instead.

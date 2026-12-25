@@ -4,6 +4,11 @@ This project's release branch is `master`. This log is written from the perspect
 
 ## Unreleased
 
+* Pin Reflex 0.10.0.0 for application and library builds, providing GHC 9.14
+  support without relaxing the bounds of Reflex 0.9.
+* Build the Wasm C++ runtime with position-independent code, allowing it to
+  link into shared libraries required by Template Haskell.
+
 * Experimental `sandstone` development shell on x86_64 Linux: the Wasm
   Cabal dispatcher uses a pinned, patched cabal-sandstone backend for
   per-module builds. Native Setup hooks and production builds keep their
@@ -19,8 +24,7 @@ This project's release branch is `master`. This log is written from the perspect
   or `Frontend.Cross.Wasm`.
 * `inputs.nix` builds every source and the package set, `inputs.pkgs`, for
   flake and non-flake use alike. `nix/overlays.nix` holds named nixpkgs
-  overlays. `nix/module.nix` applies them to `inputs.pkgs` through
-  nix-haskell's `overlays`.
+  overlays. `nix/module.nix` applies them to the project's module package set.
 * The `init` flake app is documented with its
   `git+https://github.com/obsidiansystems/obelisk?submodules=1` URL.
 * CI uploads what a nix build made to the binary cache, also when the build
