@@ -1,13 +1,7 @@
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE TemplateHaskell #-}
 
 module Frontend.Paths where
-
-#if defined(ghcjs_HOST_OS) || defined(wasm32_HOST_ARCH)
-
-dataDir :: FilePath
-dataDir = "data"
-
-#else
 
 import Data.FileEmbed ()
 
@@ -28,7 +22,5 @@ import Data.FileEmbed
 
 dataDir :: FilePath
 dataDir = $(makeRelativeToProject "data" >>= strToExp)
-
-#endif
 
 #endif

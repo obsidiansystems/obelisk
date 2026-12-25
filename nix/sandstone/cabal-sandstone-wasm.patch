@@ -87,6 +87,61 @@ index dbf4943..1a28bd0 100644
        builderVerbosity
    requireSupportedCompiler configuredCompiler
    configuredProgramDb <- configureAllKnownPrograms builderVerbosity compilerProgramDb
+diff --git a/cabal-sandstone/src/CabalSandstone/CompilerPrograms.hs b/cabal-sandstone/src/CabalSandstone/CompilerPrograms.hs
+new file mode 100644
+index 0000000..341cf6b
+--- /dev/null
++++ b/cabal-sandstone/src/CabalSandstone/CompilerPrograms.hs
+@@ -0,0 +1,49 @@
++-- | The executable names of a GHC installation. A cross compiler uses
++-- its target prefix on GHC and its companion programs.
++module CabalSandstone.CompilerPrograms
++  ( CompilerPrograms (..)
++  , findCompilerPrograms
++  , compilerProgram
++  ) where
++
++import Control.Monad (unless)
++import Data.List qualified as List
++import System.Directory (doesFileExist, listDirectory)
++import System.FilePath (takeDirectory, (</>))
++
++data CompilerPrograms = CompilerPrograms
++  { compilerGhc :: FilePath
++  , compilerGhcPkg :: FilePath
++  , compilerGhcName :: FilePath
++  , compilerPrefix :: FilePath
++  } deriving (Eq, Show)
++
++-- | Find an installation's unversioned GHC and its matching ghc-pkg. A
++-- compiler environment can also contain unprefixed tools, so a single
++-- target-prefixed GHC takes precedence over @bin/ghc@.
++findCompilerPrograms :: FilePath -> IO CompilerPrograms
++findCompilerPrograms ghc = do
++  let bin = ghc </> "bin"
++  entries <- listDirectory bin
++  ghcName <- case List.sort [entry | entry <- entries, "-ghc" `List.isSuffixOf` entry] of
++    [crossGhc] -> pure crossGhc
++    [] | "ghc" `elem` entries -> pure "ghc"
++       | otherwise -> fail $ "no unversioned GHC executable in " <> bin
++    crossGhcs -> fail $ "multiple target-prefixed GHC executables in " <> bin <> ": " <> List.intercalate ", " crossGhcs
++  let prefix = take (length ghcName - 3) ghcName
++      programs = CompilerPrograms
++        { compilerGhc = bin </> ghcName
++        , compilerGhcPkg = bin </> prefix <> "ghc-pkg"
++        , compilerGhcName = ghcName
++        , compilerPrefix = prefix
++        }
++  ghcExists <- doesFileExist (compilerGhc programs)
++  unless ghcExists $ fail $ "GHC executable does not exist: " <> compilerGhc programs
++  ghcPkgExists <- doesFileExist (compilerGhcPkg programs)
++  unless ghcPkgExists $ fail $ "the package database tool of " <> compilerGhc programs <> " does not exist: " <> compilerGhcPkg programs
++  pure programs
++
++-- | A companion program with the same target prefix as GHC.
++compilerProgram :: CompilerPrograms -> FilePath -> FilePath
++compilerProgram programs name =
++  takeDirectory (compilerGhc programs) </> compilerPrefix programs <> name
 diff --git a/cabal-sandstone/src/CabalSandstone/ExtraSources.hs b/cabal-sandstone/src/CabalSandstone/ExtraSources.hs
 index 8f1eae3..a762acb 100644
 --- a/cabal-sandstone/src/CabalSandstone/ExtraSources.hs
@@ -116,7 +171,7 @@ index 8f1eae3..a762acb 100644
            , coreutilsPath = opaque (coreutils tools)
            , buildPlatform = platform
 diff --git a/cabal-sandstone/src/CabalSandstone/InstallUnit.hs b/cabal-sandstone/src/CabalSandstone/InstallUnit.hs
-index 9a70cc7..414139c 100644
+index 9a70cc7..5662eb0 100644
 --- a/cabal-sandstone/src/CabalSandstone/InstallUnit.hs
 +++ b/cabal-sandstone/src/CabalSandstone/InstallUnit.hs
 @@ -18,6 +18,7 @@ module CabalSandstone.InstallUnit
@@ -268,6 +323,27 @@ index de6fcc9..b37d92a 100644
 +  compilerPrograms <- findCompilerPrograms ghc
 +  let ghcPkg = simpleConfiguredProgram "ghc-pkg" (FoundOnSystem (compilerGhcPkg compilerPrograms))
    HcPkg.recache ghcPkg builderVerbosity Nothing (SpecificPackageDB (makeSymbolicPath outputPath))
+diff --git a/cabal-sandstone/src/CabalSandstone/PackageSkeleton.hs b/cabal-sandstone/src/CabalSandstone/PackageSkeleton.hs
+index e7d39d0..cf95555 100644
+--- a/cabal-sandstone/src/CabalSandstone/PackageSkeleton.hs
++++ b/cabal-sandstone/src/CabalSandstone/PackageSkeleton.hs
+@@ -10,6 +10,7 @@ module CabalSandstone.PackageSkeleton
+   ) where
+ 
+ import Control.Monad (forM, unless)
++import Data.List qualified as List
+ import Data.Set (Set)
+ import Data.Set qualified as Set
+ import System.Directory
+@@ -53,7 +54,7 @@ copySkeleton source target packageFileListPath = do
+                   copyFile (source </> relativePath) (target </> relativePath)
+                 pure [normalise relativePath]
+   packageFiles <- copyDirectory ""
+-  writeFile packageFileListPath (unlines packageFiles)
++  writeFile packageFileListPath (unlines (List.sort packageFiles))
+ 
+ -- | Boot files stay: when Cabal configures a unit, it copies the boot file
+ -- of a preprocessed module, such as an @.hsc@ one, into the build
 diff --git a/cabal-sandstone/src/CabalSandstone/Project.hs b/cabal-sandstone/src/CabalSandstone/Project.hs
 index e0dcc2b..b22db08 100644
 --- a/cabal-sandstone/src/CabalSandstone/Project.hs
@@ -403,64 +479,111 @@ index c8693de..4f3e9f0 100644
 +      done
 +    '';
  }
-diff --git a/cabal-sandstone/src/CabalSandstone/CompilerPrograms.hs b/cabal-sandstone/src/CabalSandstone/CompilerPrograms.hs
-new file mode 100644
-index 0000000..341cf6b
+diff --git a/flake.lock b/flake.lock
+index d5d4c1a..e3bd23b 100644
+--- a/flake.lock
++++ b/flake.lock
+@@ -86,16 +86,15 @@
+     "sandstone-source": {
+       "flake": false,
+       "locked": {
+-        "lastModified": 1797167740,
+-        "narHash": "sha256-7qLdtKOOfXwY7zhboaHkDhK+2RhOO8fFzxhTQh7IK7U=",
+-        "ref": "cabal-sandstone-backend-wip",
+-        "rev": "4e4bfc957437130197f1839ea87d3b36251fc37c",
+-        "revCount": 114,
++        "lastModified": 1798206864,
++        "narHash": "sha256-Y/c5SGmJvK9REkTa+TJ2vTsP9gi+bycLB4U7K8SqvNY=",
++        "ref": "obelisk-wasm",
++        "rev": "c0c2a463528d65f5c134c1975c83293ddd739c8f",
+         "type": "git",
+         "url": "https://github.com/obsidiansystems/sandstone"
+       },
+       "original": {
+-        "ref": "cabal-sandstone-backend-wip",
++        "ref": "obelisk-wasm",
+         "type": "git",
+         "url": "https://github.com/obsidiansystems/sandstone"
+       }
+diff --git a/flake.nix b/flake.nix
+index 9afa879..67ed521 100644
+--- a/flake.nix
++++ b/flake.nix
+@@ -5,7 +5,7 @@
+   # instead, with their uncommitted changes, see default.nix.
+   inputs = {
+     sandstone-source = {
+-      url = "git+https://github.com/obsidiansystems/sandstone?ref=cabal-sandstone-backend-wip";
++      url = "git+https://github.com/obsidiansystems/sandstone?ref=obelisk-wasm";
+       flake = false;
+     };
+     cabal-source = {
+diff --git a/test/package-skeleton.sh b/test/package-skeleton.sh
+new file mode 100755
+index 0000000..e5e7816
 --- /dev/null
-+++ b/cabal-sandstone/src/CabalSandstone/CompilerPrograms.hs
-@@ -0,0 +1,49 @@
-+-- | The executable names of a GHC installation. A cross compiler uses
-+-- its target prefix on GHC and its companion programs.
-+module CabalSandstone.CompilerPrograms
-+  ( CompilerPrograms (..)
-+  , findCompilerPrograms
-+  , compilerProgram
-+  ) where
++++ b/test/package-skeleton.sh
+@@ -0,0 +1,57 @@
++#!/usr/bin/env bash
++# The package file list is a set of paths for Cabal, so directory
++# enumeration order must not change its store object or setup-config.
++# Build two identical packages in opposite creation orders and check the
++# actual package-skeleton builder's output.
++#
++# Usage: test/package-skeleton.sh
++set -euo pipefail
 +
-+import Control.Monad (unless)
-+import Data.List qualified as List
-+import System.Directory (doesFileExist, listDirectory)
-+import System.FilePath (takeDirectory, (</>))
++repository=$(cd "$(dirname "$0")/.." && pwd)
++scratch=$(mktemp -d)
++trap 'rm -rf "$scratch"' EXIT
 +
-+data CompilerPrograms = CompilerPrograms
-+  { compilerGhc :: FilePath
-+  , compilerGhcPkg :: FilePath
-+  , compilerGhcName :: FilePath
-+  , compilerPrefix :: FilePath
-+  } deriving (Eq, Show)
++tool=$(nix-build "$repository" -A builderExecutables.package-skeleton --no-out-link)
 +
-+-- | Find an installation's unversioned GHC and its matching ghc-pkg. A
-+-- compiler environment can also contain unprefixed tools, so a single
-+-- target-prefixed GHC takes precedence over @bin/ghc@.
-+findCompilerPrograms :: FilePath -> IO CompilerPrograms
-+findCompilerPrograms ghc = do
-+  let bin = ghc </> "bin"
-+  entries <- listDirectory bin
-+  ghcName <- case List.sort [entry | entry <- entries, "-ghc" `List.isSuffixOf` entry] of
-+    [crossGhc] -> pure crossGhc
-+    [] | "ghc" `elem` entries -> pure "ghc"
-+       | otherwise -> fail $ "no unversioned GHC executable in " <> bin
-+    crossGhcs -> fail $ "multiple target-prefixed GHC executables in " <> bin <> ": " <> List.intercalate ", " crossGhcs
-+  let prefix = take (length ghcName - 3) ghcName
-+      programs = CompilerPrograms
-+        { compilerGhc = bin </> ghcName
-+        , compilerGhcPkg = bin </> prefix <> "ghc-pkg"
-+        , compilerGhcName = ghcName
-+        , compilerPrefix = prefix
-+        }
-+  ghcExists <- doesFileExist (compilerGhc programs)
-+  unless ghcExists $ fail $ "GHC executable does not exist: " <> compilerGhc programs
-+  ghcPkgExists <- doesFileExist (compilerGhcPkg programs)
-+  unless ghcPkgExists $ fail $ "the package database tool of " <> compilerGhc programs <> " does not exist: " <> compilerGhcPkg programs
-+  pure programs
++make_source() {
++  local directory=$1 entry
++  shift
++  mkdir -p "$directory"
++  for entry in "$@"; do
++    if [ "$entry" = app.cabal ]; then
++      cat > "$directory/$entry" <<'EOF'
++cabal-version: 3.0
++name: app
++version: 0.1.0.0
++build-type: Simple
++EOF
++    else
++      mkdir -p "$(dirname "$directory/$entry")"
++      : > "$directory/$entry"
++    fi
++  done
++}
 +
-+-- | A companion program with the same target prefix as GHC.
-+compilerProgram :: CompilerPrograms -> FilePath -> FilePath
-+compilerProgram programs name =
-+  takeDirectory (compilerGhc programs) </> compilerPrefix programs <> name
++make_source "$scratch/first-source" z.hs src/Z.hs app.cabal src/A.hs a.hs
++make_source "$scratch/second-source" a.hs src/A.hs app.cabal src/Z.hs z.hs
++
++for package in first second; do
++  env \
++    "source=$scratch/$package-source" \
++    "out=$scratch/$package-skeleton" \
++    "package-files=$scratch/$package-package-files" \
++    "$tool/bin/cabal-sandstone-package-skeleton"
++done
++
++cat > "$scratch/expected-package-files" <<'EOF'
++a.hs
++app.cabal
++src/A.hs
++src/Z.hs
++z.hs
++EOF
++
++cmp "$scratch/expected-package-files" "$scratch/first-package-files"
++cmp "$scratch/first-package-files" "$scratch/second-package-files"
++diff -r "$scratch/first-skeleton" "$scratch/second-skeleton"
++echo "ok: package file lists and skeletons are independent of creation order"
 diff --git a/test/prefixed-compiler.sh b/test/prefixed-compiler.sh
 new file mode 100755
-index 0000000..06233cd
+index 0000000..fe54e7a
 --- /dev/null
 +++ b/test/prefixed-compiler.sh
 @@ -0,0 +1,29 @@

@@ -205,9 +205,34 @@ Sandstone, including Template Haskell; JSFFI extraction and browser-bundle
 assembly complete, and the native backend links and serves HTTP. A no-change
 Wasm rebuild reuses the existing executable.
 
-**Remaining limits:** browser execution and early cutoff after a source edit
-are not yet validated. GHC's Wasm interpreter can emit missing-extra-shared-lib
-warnings for libc++, libc++abi and libdl even when the skeleton build succeeds;
+### Rebuild boundaries
+
+Do not enable `TemplateHaskell` or `QuasiQuotes` for an entire component unless
+every module needs them. Sandstone must then assume every module can execute
+imported code at compile time, so it tracks dependency objects as well as
+interfaces. This disables interface-only cutoff on native builds as well as
+Wasm builds.
+
+The skeleton enables those extensions only in source files that need them.
+Its native-only path splices live separately from the splice-free cross-target
+path module. Existing projects should remove the two extensions from
+`default-extensions` and add `LANGUAGE` pragmas where needed.
+`TemplateHaskellQuotes` can remain enabled: quotations alone do not execute
+imported code.
+
+Actual splices still need to rebuild when imported implementations change,
+even if their interfaces are identical. Ordinary modules can reuse unchanged
+interfaces. Optimized builds may expose function bodies in interfaces;
+`ob-run` disables those unfoldings for development, making more implementation
+edits eligible for cutoff.
+
+The backend also normalizes package file-list ordering. Otherwise filesystem
+enumeration order can invalidate unchanged dependencies and modules that
+execute code at compile time.
+
+**Remaining limits:** browser execution is not yet validated.
+GHC's Wasm interpreter can emit missing-extra-shared-lib warnings for libc++,
+libc++abi and libdl even when the skeleton build succeeds;
 Template Haskell that directly requires those shared-library symbols needs
 separate validation. Keep treating this shell as experimental, particularly
 for projects with additional system libraries or cross-built Custom packages.
