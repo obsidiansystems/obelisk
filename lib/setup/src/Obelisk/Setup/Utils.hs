@@ -3,12 +3,16 @@ module Obelisk.Setup.Utils
   ( findProjectRoot
   , symlink
   , crossCabalArgs
+  , frontendExeTarget
+  , frontendDir
+  , backendDir
   , optLevelFlags
   , strip
   ) where
 
 import Control.Exception (IOException, catch)
 import Control.Monad (unless, when)
+import Data.Maybe (fromMaybe)
 import Distribution.Simple.Compiler (OptimisationLevel (..))
 import System.Directory
   ( createFileLink
@@ -50,6 +54,22 @@ symlink target linkName = do
 -- | Read extra cabal arguments for cross builds from @OBELISK_CROSS_CABAL_ARGS@.
 crossCabalArgs :: IO [String]
 crossCabalArgs = foldMap words <$> lookupEnv "OBELISK_CROSS_CABAL_ARGS"
+
+-- | The cabal target of the frontend executable that the cross builds
+-- compile. The nix shell exports @OBELISK_FRONTEND_PACKAGE@ and
+-- @OBELISK_FRONTEND_EXE@ from @obelisk.packages@.
+frontendExeTarget :: IO String
+frontendExeTarget = do
+  package <- fromMaybe "frontend" <$> lookupEnv "OBELISK_FRONTEND_PACKAGE"
+  exe <- fromMaybe package <$> lookupEnv "OBELISK_FRONTEND_EXE"
+  pure (package <> ":exe:" <> exe)
+
+-- | The directories of the frontend and backend packages, relative to the
+-- project root. The nix shell exports @OBELISK_FRONTEND_DIR@ and
+-- @OBELISK_BACKEND_DIR@ from @obelisk.packages@.
+frontendDir, backendDir :: IO FilePath
+frontendDir = fromMaybe "frontend" <$> lookupEnv "OBELISK_FRONTEND_DIR"
+backendDir = fromMaybe "backend" <$> lookupEnv "OBELISK_BACKEND_DIR"
 
 -- | Map a Cabal 'OptimisationLevel' to cabal-level optimization flags.
 -- Uses @-O@ rather than @--ghc-options=-O@ so that cabal's build directory

@@ -94,7 +94,7 @@ A typical obelisk project:
 
 ```
 my-app/
-  backend/             # Snap backend server
+  backend/             # WAI/Warp backend server
   common/              # Shared types and routes
   config/              # Runtime config (common/, frontend/, backend/)
   frontend/            # Reflex-DOM frontend (library + executable)
@@ -397,6 +397,9 @@ Key module options (see [`docs/module.md`](docs/module.md) for full reference):
 | `obelisk.frontend.js.optimization.level` | `"ADVANCED"` | Closure optimization level |
 | `obelisk.frontend.wasm.optimization.enable` | `true` | Run wasm-opt |
 | `obelisk.frontend.wasm.optimization.level` | `"2"` | wasm-opt -O level |
+| `obelisk.packages.{common,frontend,frontend-js,frontend-wasm,backend}.name` | the skeleton's names | Names of the project's frontend/backend packages |
+| `obelisk.packages.{frontend,backend}.exe` | the package's name | Each package's executable |
+| `obelisk.packages.{common,frontend,backend}.dir` | the skeleton's directories | Each package's directory, which `ob-run` watches |
 
 ### Fine-grained builds (Experimental)
 

@@ -1,3 +1,245 @@
+## obelisk\.packages\.backend\.dir
+
+
+
+Directory of the backend package, relative to the project root\. ob-run watches it\.
+
+
+
+*Type:*
+string
+
+
+
+*Default:*
+
+```nix
+"backend"
+```
+
+
+
+*Example:*
+
+```nix
+"server"
+```
+
+
+
+## obelisk\.packages\.backend\.exe
+
+
+
+Executable of the backend package that serves the app\.
+
+
+
+*Type:*
+string
+
+
+
+*Default:*
+
+```nix
+config.obelisk.packages.backend.name
+```
+
+
+
+*Example:*
+
+```nix
+"server"
+```
+
+
+
+## obelisk\.packages\.backend\.name
+
+
+
+Name of the backend package\.
+
+
+
+*Type:*
+string
+
+
+
+*Default:*
+
+```nix
+"backend"
+```
+
+
+
+*Example:*
+
+```nix
+"my-app-backend"
+```
+
+
+
+## obelisk\.packages\.common\.dir
+
+
+
+Directory of the common package, relative to the project root\. ob-run watches it\.
+
+
+
+*Type:*
+string
+
+
+
+*Default:*
+
+```nix
+"common"
+```
+
+
+
+## obelisk\.packages\.common\.name
+
+
+
+Name of the package shared by the frontend and the backend\.
+
+
+
+*Type:*
+string
+
+
+
+*Default:*
+
+```nix
+"common"
+```
+
+
+
+## obelisk\.packages\.frontend\.dir
+
+
+
+Directory of the frontend package, relative to the project root\. ob-run watches it\.
+
+
+
+*Type:*
+string
+
+
+
+*Default:*
+
+```nix
+"frontend"
+```
+
+
+
+## obelisk\.packages\.frontend\.exe
+
+
+
+Executable of the frontend package that is cross-compiled to JS or WASM\.
+
+
+
+*Type:*
+string
+
+
+
+*Default:*
+
+```nix
+config.obelisk.packages.frontend.name
+```
+
+
+
+*Example:*
+
+```nix
+"app"
+```
+
+
+
+## obelisk\.packages\.frontend\.name
+
+
+
+Name of the frontend package\.
+
+
+
+*Type:*
+string
+
+
+
+*Default:*
+
+```nix
+"frontend"
+```
+
+
+
+## obelisk\.packages\.frontend-js\.name
+
+
+
+Name of the package that carries the GHCJS frontend build\.
+
+
+
+*Type:*
+string
+
+
+
+*Default:*
+
+```nix
+"${config.obelisk.packages.frontend.name}-js"
+```
+
+
+
+## obelisk\.packages\.frontend-wasm\.name
+
+
+
+Name of the package that carries the WASM frontend build\.
+
+
+
+*Type:*
+string
+
+
+
+*Default:*
+
+```nix
+"${config.obelisk.packages.frontend.name}-wasm"
+```
+
+
+
 ## obelisk\.config\.path
 
 Project config directory (with common/, frontend/, backend/ subtrees)\.
@@ -75,7 +317,7 @@ null or package
 *Default:*
 
 ```nix
-cross-exe { platform = "ghcjs"; package = "frontend"; exe = "frontend"; }
+cross-exe { platform = "ghcjs"; package = config.obelisk.packages.frontend.name; exe = config.obelisk.packages.frontend.exe; }
 ```
 
 
@@ -121,7 +363,7 @@ false
 
 
 
-Compressed frontend jsexe for obelisk-asset-serve-snap\.
+Compressed frontend jsexe for obelisk-asset-serve-wai\.
 
 
 
@@ -280,7 +522,7 @@ null or package
 *Default:*
 
 ```nix
-js-optimize { jsexe = "${package}/bin/frontend.jsexe"; }
+js-optimize { jsexe = "${package}/bin/${config.obelisk.packages.frontend.exe}.jsexe"; }
 ```
 
 
@@ -338,7 +580,7 @@ null or package
 *Default:*
 
 ```nix
-cross-exe { platform = "wasi32"; package = "frontend"; exe = "frontend"; }
+cross-exe { platform = "wasi32"; package = config.obelisk.packages.frontend.name; exe = config.obelisk.packages.frontend.exe; }
 ```
 
 
@@ -384,7 +626,7 @@ false
 
 
 
-Compressed WASM frontend for obelisk-asset-serve-snap\.
+Compressed WASM frontend for obelisk-asset-serve-wai\.
 
 
 
@@ -566,7 +808,7 @@ false
 
 
 
-Static assets preprocessed for obelisk-asset-serve-snap, with optional compression\.
+Static assets preprocessed for obelisk-asset-serve-wai, with optional compression\.
 
 
 

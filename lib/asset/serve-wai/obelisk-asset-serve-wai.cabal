@@ -1,8 +1,11 @@
 cabal-version: 2.2
-name: obelisk-snap-extras
+name: obelisk-asset-serve-wai
 version: 0.1
-synopsis: Extra functionality for Snap that should be considered for upstreaming
+synopsis: Serve preprocessed assets using WAI
 license: BSD-3-Clause
+author: Obsidian Systems LLC
+maintainer: maintainer@obsidian.systems
+category: Web
 build-type: Simple
 
 common common
@@ -52,19 +55,46 @@ library
   hs-source-dirs: src
 
   build-depends:
-      attoparsec
-    , base
+      base
+    , attoparsec
     , bytestring
-    , snap-core
+    , containers
     , directory
     , filepath
+    , http-types
+    , mime-types
     , text
-    , unordered-containers
-
+    , unix-compat
+    , wai
   exposed-modules:
-      Obelisk.Snap.Extras
+      Obelisk.Asset.Accept
+      Obelisk.Asset.Serve.Wai
 
-  ghc-options: -Wall -Werror -Wredundant-constraints -Wincomplete-uni-patterns -Wincomplete-record-updates -O
+  ghc-options:
+    -Wall -Werror -Wredundant-constraints -Wincomplete-uni-patterns -Wincomplete-record-updates -O2
+    -fno-warn-unused-do-bind -funbox-strict-fields -fprof-auto-calls
+
+  if arch(javascript) || arch(wasm32)
+    buildable: False
+
+test-suite serve-wai
+  import: common
+  type: exitcode-stdio-1.0
+  main-is: Main.hs
+  hs-source-dirs: test
+  ghc-options: -Wall -Werror -threaded
+
+  build-depends:
+      base
+    , bytestring
+    , directory
+    , filepath
+    , http-types
+    , obelisk-asset-serve-wai
+    , tasty
+    , tasty-hunit
+    , temporary
+    , wai
 
   if arch(javascript) || arch(wasm32)
     buildable: False

@@ -1,3 +1,7 @@
+-- The NotReady and PostBuild instances below keep user code compiling, although reflex deprecates both
+-- classes.
+{-# OPTIONS_GHC -Wno-deprecations #-}
+
 module Obelisk.Route.Frontend
   ( module Obelisk.Route
   , pattern (:~)
@@ -46,6 +50,7 @@ import Control.Monad (when, (<=<))
 
 import Control.Category (Category (..), (.))
 import Control.Category.Cartesian ((&&&))
+import Control.Concurrent (forkIO)
 import Control.Lens hiding (Bifunctor, bimap, element, universe)
 import Control.Monad.Fix
 import Control.Monad.Morph
@@ -55,6 +60,7 @@ import Control.Monad.Ref
 import Control.Monad.Trans.Control
 import Data.Coerce
 import Data.Dependent.Sum (DSum (..))
+import Data.Functor (void)
 import Data.Functor.Compose
 import Data.Functor.Misc
 import Data.GADT.Compare
@@ -69,7 +75,7 @@ import Data.Type.Coercion
 import GHCJS.DOM qualified as DOM
 import GHCJS.DOM.Types qualified as DOM
 import GHCJS.DOM.Window qualified as Window
-import Language.Javascript.JSaddle (MonadJSM, jsNull, liftJSM) -- TODO: Get rid of this - other platforms can also be routed
+import Language.Javascript.JSaddle (MonadJSM, askJSM, jsNull, liftJSM, runJSM) -- TODO: Get rid of this - other platforms can also be routed
 import Network.URI
 import Obelisk.Configs
 import Reflex.Class
@@ -579,13 +585,17 @@ scrollToTop e = prerender_ blank $ performEvent_ $ ffor e $ \_ ->
   liftJSM $
     DOM.currentWindow >>= \case
       Nothing -> pure ()
-      Just win -> Window.scrollTo win 0 0
+      Just win -> do
+        jsContext <- askJSM
+        -- scrollTo_ waits until the page has scrolled, and the app wouldn't
+        -- handle events until then.
+        void $ liftIO $ forkIO $ runJSM (Window.scrollTo_ win 0 0) jsContext
 
 -- | Like 'routeLinkDynAttr' but without custom attributes.
 dynRouteLink
   :: forall t m a route
    . ( DomBuilder t m
-     , PostBuild t m
+     , MonadHold t m
      , RouteToUrl route m
      , SetRoute t route m
      , Prerender t m
@@ -604,7 +614,7 @@ dynRouteLink r w = do
 dynRouteLinkImpl
   :: forall t m a route
    . ( DomBuilder t m
-     , PostBuild t m
+     , MonadHold t m
      , RouteToUrl route m
      , SetRoute t route m
      )
@@ -631,7 +641,7 @@ dynRouteLinkImpl dr w = do
 routeLinkDynAttr
   :: forall t m a route
    . ( DomBuilder t m
-     , PostBuild t m
+     , MonadHold t m
      , RouteToUrl (R route) m
      , SetRoute t (R route) m
      , Prerender t m
@@ -652,7 +662,7 @@ routeLinkDynAttr dAttr dr w = do
 routeLinkDynAttrImpl
   :: forall t m a route
    . ( DomBuilder t m
-     , PostBuild t m
+     , MonadHold t m
      , RouteToUrl (R route) m
      , SetRoute t (R route) m
      )

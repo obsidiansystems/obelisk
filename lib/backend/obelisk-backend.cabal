@@ -59,19 +59,20 @@ library
                  dependent-sum-template,
                  directory,
                  filepath,
+                 http-types,
                  lens,
                  mtl,
-                 obelisk-asset-serve-snap,
+                 obelisk-asset-serve-wai,
                  obelisk-executable-config-inject,
                  obelisk-executable-config-lookup,
                  obelisk-frontend,
                  obelisk-route,
-                 obelisk-snap-extras,
                  reflex-dom-core,
-                 snap,
-                 snap-server,
                  text,
-                 universe
+                 time,
+                 universe,
+                 wai,
+                 warp
   exposed-modules: Obelisk.Backend
   ghc-options: -Wall -Werror -Wredundant-constraints -Wincomplete-uni-patterns -Wincomplete-record-updates -O
 

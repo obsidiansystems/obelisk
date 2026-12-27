@@ -1,5 +1,7 @@
 module Backend where
 
+import Network.HTTP.Types (status200)
+import Network.Wai (responseLBS)
 import Obelisk.Backend
 import System.FilePath ((</>))
 
@@ -11,7 +13,8 @@ import Paths (dataDir)
 
 backend :: Backend BackendRoute FrontendRoute
 backend = Backend
-  { _backend_run = \serve -> serve $ const $ return ()
+  { _backend_run = \serve -> serve $ \_route _request respond ->
+      respond $ responseLBS status200 [] ""
   , _backend_routeEncoder = fullRouteEncoder
   }
 
@@ -22,7 +25,7 @@ run :: IO ()
 run = runBackendWith config backend frontend
   where
     config = BackendConfig
-      { _backendConfig_runSnap = runSnapWithCommandLineArgs
+      { _backendConfig_runApplication = runWarpWithCommandLineArgs
       , _backendConfig_staticAssets = StaticAssets
           { _staticAssets_processed = dataDir </> "static.assets"
           , _staticAssets_unprocessed = dataDir </> "static"

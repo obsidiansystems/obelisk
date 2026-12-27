@@ -4,6 +4,32 @@ This project's release branch is `master`. This log is written from the perspect
 
 ## Unreleased
 
+* `reflex` is bumped to 0.11.0.0, `reflex-dom` to 0.8.0.0 and
+  `reflex-dom-core` to 0.10.0.0. `getPostBuild` is now the same as `now`, and
+  `PostBuild` and `NotReady` are deprecated. `ObeliskWidget` still includes
+  `PostBuild`. `FrontendWidgetT` no longer has a `PostBuildT` layer.
+* `reflex-dom` requires `ghcjs-dom` 0.10. Its bindings are regenerated from
+  the current web specifications, so code that uses `GHCJS.DOM` or `JSDOM`
+  directly can need changes. The
+  [list of changes](https://github.com/ghcjs/jsaddle-dom/blob/master/API-CHANGES-0.10.md)
+  has every difference.
+* `scrollTo`, `scrollBy`, `scroll` and `scrollIntoView` from `ghcjs-dom` 0.10
+  wait until the page has scrolled in browsers that return a promise for
+  them, such as Chrome. There they never return in an event handler installed
+  with `on`, so call them from another thread or use `onAsync`.
+* **Breaking:** the backend is served with WAI and Warp instead of Snap.
+  Backend route handlers are WAI `Application`s. See the
+  [migration guide](docs/migrating-to-v3.md).
+  * `Obelisk.Backend`: `_backend_run` and `_backendConfig_runApplication`
+    (was `_backendConfig_runSnap`) take `Application`s.
+    `runWarpWithCommandLineArgs` replaces `runSnapWithCommandLineArgs`, and
+    `warpSettingsFromCommandLine` and `defaultWarpSettings` replace
+    `runSnapWithConfig`. `getPageName`, `getRouteWith` and
+    `serveDefaultObeliskApp` work on a WAI `Request`.
+  * The new `obelisk-asset-serve-wai` package replaces
+    `obelisk-asset-serve-snap`. `obelisk-snap-extras` is removed.
+  * The backend takes `--port`, `--address` and `--help`, and no longer
+    Snap's other flags.
 * **Breaking:** the skeleton's `backend`, `common` and `frontend` packages
   no longer list `ApplicativeDo`, `Arrows` and `BlockArguments` in
   `default-extensions`.
@@ -30,6 +56,9 @@ This project's release branch is `master`. This log is written from the perspect
   * `shell.withHoogle = false` takes effect in the haskell.nix driver.
     nixpkgs' hoogle builds the shell's index.
   * Pins: haskell.nix `e39eab3`, nixpkgs `7dcdd87` (nixos-26.05).
+* `obelisk.packages` lists a project's `common`, `frontend`,
+  `frontend-js`, `frontend-wasm` and `backend` packages. If these aren't supplied,
+  it will use defaults.
 
 ## v2.0.0.0 - 2026-10-10
 

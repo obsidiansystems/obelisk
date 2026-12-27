@@ -1,12 +1,14 @@
--- | Backend Setup.hs hook. Symlinks frontend assets into @backend\/data\/@
--- before build so the backend can serve them at runtime.
+-- | Backend Setup.hs hook. Symlinks the frontend assets into the data
+-- directory of the backend package before build, so the backend can serve
+-- them at runtime. The directories come from @OBELISK_BACKEND_DIR@ and
+-- @OBELISK_FRONTEND_DIR@, by default @backend@ and @frontend@.
 module Obelisk.Setup.Backend (main) where
 
 import Distribution.Simple
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 
-import Obelisk.Setup.Utils (findProjectRoot, symlink)
+import Obelisk.Setup.Utils (backendDir, findProjectRoot, frontendDir, symlink)
 
 main :: IO ()
 main =
@@ -20,8 +22,10 @@ main =
 linkAssets :: IO ()
 linkAssets = do
   projectRoot <- findProjectRoot
-  let dataDir = projectRoot </> "backend" </> "data"
-      frontendData = projectRoot </> "frontend" </> "data"
+  backend <- backendDir
+  frontend <- frontendDir
+  let dataDir = projectRoot </> backend </> "data"
+      frontendData = projectRoot </> frontend </> "data"
 
   createDirectoryIfMissing True dataDir
 
