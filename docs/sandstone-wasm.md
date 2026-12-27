@@ -85,7 +85,7 @@ bindist toolchain:
 
 | Role | Selected source |
 |---|---|
-| Backend and matching forks | `parenthetical/cabal-sandstone` [`c4900ab19251b2197fcd7e918553f118cd3b39bb`](https://github.com/parenthetical/cabal-sandstone/commit/c4900ab19251b2197fcd7e918553f118cd3b39bb), with its locked `cabal` [`3163e13f1ee5b8f439aaa081c2013d5ba2f0cf89`](https://github.com/parenthetical/cabal/tree/3163e13f1ee5b8f439aaa081c2013d5ba2f0cf89) and `sandstone` [`4e4bfc957437130197f1839ea87d3b36251fc37c`](https://github.com/obsidiansystems/sandstone/tree/4e4bfc957437130197f1839ea87d3b36251fc37c) |
+| Backend and matching forks | `obsidiansystems/cabal-sandstone` [`35029e9ae9418e8429dadfdad28921e71cfbe3dc`](https://github.com/obsidiansystems/cabal-sandstone/commit/35029e9ae9418e8429dadfdad28921e71cfbe3dc), with its locked `cabal` [`3163e13f1ee5b8f439aaa081c2013d5ba2f0cf89`](https://github.com/parenthetical/cabal/tree/3163e13f1ee5b8f439aaa081c2013d5ba2f0cf89) and `sandstone` [`c0c2a463528d65f5c134c1975c83293ddd739c8f`](https://github.com/obsidiansystems/sandstone/tree/c0c2a463528d65f5c134c1975c83293ddd739c8f) |
 | Obelisk Wasm compiler | Existing haskell.nix pin [`0093d8e2098d42c9f7ed76e959cb6d3b39feaeb8`](https://github.com/input-output-hk/haskell.nix/tree/0093d8e2098d42c9f7ed76e959cb6d3b39feaeb8), compiler `ghc9141` |
 | GHC source | `stable-haskell/ghc` `ghc-9.14.1-iog`, revision [`902339d332fb4ce2b3c87dcac1ee6495d41ad886`](https://github.com/input-output-hk/haskell.nix/blob/0093d8e2098d42c9f7ed76e959cb6d3b39feaeb8/lazy-inputs/ghc9141/flake.lock) |
 
@@ -116,11 +116,9 @@ replace it with native `pkgs.haskell.compiler.ghc9141` or resolve away the
 wrapper's package database. Leaving the backend's pkg-config and native
 library maps null avoids injecting host libraries into the target build.
 
-The upstream pin needs the branch's two source patches: cabal-sandstone must
-preserve the planned wrapper path and discover target-prefixed compiler tools,
-and sandstone must use that executable name in module derivations. The pinned
-upstream sources alone hard-code unprefixed `bin/ghc` in those places. See
-[`nix/sandstone`](../nix/sandstone) for the applied patches.
+These fork commits include target-prefixed compiler support, compiler-wrapper
+preservation, and deterministic package metadata. Obelisk imports them directly;
+no local source patches are applied.
 
 ### Why not switch to `ghc-wasm-meta`?
 
@@ -156,11 +154,11 @@ succeed but its final Wasm link fails with `wasm-ld: unable to find -lffi`.
 Listing the outputs as system dependencies is not by itself enough:
 `LIBRARY_PATH` does not guide this Wasm Clang invocation, and `NIX_LDFLAGS`
 does not work without stdenv's target-role environment setup. The branch's
-backend patch therefore appends `--extra-lib-dirs=<dependency>/lib` and
+backend therefore appends `--extra-lib-dirs=<dependency>/lib` and
 `--extra-include-dirs=<dependency>/include` at both Cabal configure paths, so
 the target `-L`/`-I` paths are recorded in Cabal's build configuration rather
 than left to compiler-wrapper environment hooks ([configure-argument
-patch](../nix/sandstone/cabal-sandstone-wasm.patch)).
+implementation](https://github.com/obsidiansystems/cabal-sandstone/blob/35029e9ae9418e8429dadfdad28921e71cfbe3dc/cabal-sandstone/src/CabalSandstone/SystemDependencies.hs)).
 GHC's `dyld.mjs` is separately patched with the build-host Node and Wasm
 library paths, and the compiler enables shared target libraries for Wasm
 ([runtime patch](https://github.com/input-output-hk/haskell.nix/blob/0093d8e2098d42c9f7ed76e959cb6d3b39feaeb8/compiler/ghc/default.nix#L644-L682),

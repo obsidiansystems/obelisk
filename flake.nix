@@ -3,7 +3,7 @@
     self.submodules = true;
 
     nix-haskell.url = ./deps/nix-haskell;
-    cabal-sandstone.url = "github:parenthetical/cabal-sandstone/c4900ab19251b2197fcd7e918553f118cd3b39bb";
+    cabal-sandstone.url = "github:obsidiansystems/cabal-sandstone/35029e9ae9418e8429dadfdad28921e71cfbe3dc";
 
     reflex-dom = {
       url = ./deps/reflex-dom;

@@ -7,21 +7,11 @@ let
   upstream = inputs.cabal-sandstone or
     (import ../../inputs.nix { inherit system; }).cabal-sandstone;
   sources = upstream.inputs;
-  pkgs = inputs.pkgs;
-  backendSource = pkgs.applyPatches {
-    name = "cabal-sandstone-wasm-source";
-    src = upstream;
-    patches = [ ./cabal-sandstone-wasm.patch ];
-  };
-  sandstoneSource = pkgs.applyPatches {
-    name = "sandstone-wasm-source";
-    src = sources.sandstone-source;
-    patches = [ ./sandstone-wasm.patch ];
-  };
 in
 assert system == "x86_64-linux";
-import (backendSource + "/default.nix") {
-  inherit system sandstoneSource;
+import (upstream + "/default.nix") {
+  inherit system;
+  sandstoneSource = sources.sandstone-source.outPath;
   cabalSource = sources.cabal-source.outPath;
   haskellNixSource = sources.haskell-nix-source.outPath;
   hnixStoreSource = sources.hnix-store-source.outPath;

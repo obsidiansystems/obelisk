@@ -76,17 +76,17 @@
         "sandstone-source": "cabal-sandstone-sandstone-source"
       },
       "locked": {
-        "lastModified": 1797439034,
-        "narHash": "sha256-t/BfCNvOIU4HJg1rcsFFQIWFRnOjLITivkEkPgOxq7Y=",
-        "owner": "parenthetical",
+        "lastModified": 1798228345,
+        "narHash": "sha256-PRVpirDilIImPEh92MSZebS2gKFzuS98PoRjRU/r0+I=",
+        "owner": "obsidiansystems",
         "repo": "cabal-sandstone",
-        "rev": "c4900ab19251b2197fcd7e918553f118cd3b39bb",
+        "rev": "35029e9ae9418e8429dadfdad28921e71cfbe3dc",
         "type": "github"
       },
       "original": {
-        "owner": "parenthetical",
+        "owner": "obsidiansystems",
         "repo": "cabal-sandstone",
-        "rev": "c4900ab19251b2197fcd7e918553f118cd3b39bb",
+        "rev": "35029e9ae9418e8429dadfdad28921e71cfbe3dc",
         "type": "github"
       }
     },
@@ -167,16 +167,15 @@
     "cabal-sandstone-sandstone-source": {
       "flake": false,
       "locked": {
-        "lastModified": 1797167740,
-        "narHash": "sha256-7qLdtKOOfXwY7zhboaHkDhK+2RhOO8fFzxhTQh7IK7U=",
-        "ref": "cabal-sandstone-backend-wip",
-        "rev": "4e4bfc957437130197f1839ea87d3b36251fc37c",
-        "revCount": 114,
+        "lastModified": 1798206864,
+        "narHash": "sha256-Y/c5SGmJvK9REkTa+TJ2vTsP9gi+bycLB4U7K8SqvNY=",
+        "ref": "obelisk-wasm",
+        "rev": "c0c2a463528d65f5c134c1975c83293ddd739c8f",
         "type": "git",
         "url": "https://github.com/obsidiansystems/sandstone"
       },
       "original": {
-        "ref": "cabal-sandstone-backend-wip",
+        "ref": "obelisk-wasm",
         "type": "git",
         "url": "https://github.com/obsidiansystems/sandstone"
       }

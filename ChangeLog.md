@@ -10,7 +10,7 @@ This project's release branch is `master`. This log is written from the perspect
   link into shared libraries required by Template Haskell.
 
 * Experimental `sandstone` development shell on x86_64 Linux: the Wasm
-  Cabal dispatcher uses a pinned, patched cabal-sandstone backend for
+  Cabal dispatcher uses pinned Obsidian Systems cabal-sandstone and Sandstone forks for
   per-module builds. Native Setup hooks and production builds keep their
   existing paths. Requires GHC 9.14+ and a Nix 2.36+ daemon with
   `ca-derivations`, `dynamic-derivations`, and `builder-rpc-v0`.
