@@ -1,3 +1,7 @@
+-- The NotReady and PostBuild instances below keep user code compiling, although reflex deprecates both
+-- classes.
+{-# OPTIONS_GHC -Wno-deprecations #-}
+
 module Obelisk.Configs
   ( HasConfigs (..)
   , ConfigsT

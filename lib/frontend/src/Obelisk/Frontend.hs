@@ -1,3 +1,7 @@
+-- ObeliskWidget includes PostBuild to keep user code compiling, although reflex
+-- deprecates it.
+{-# OPTIONS_GHC -Wno-deprecations #-}
+
 module Obelisk.Frontend
   ( ObeliskWidget
   , Frontend (..)
@@ -198,7 +202,6 @@ runFrontendWithConfigsAndCurrentRoute mode configs validFullEncoder frontend = d
            , MonadRef (Performable m)
            , MonadReflexCreateTrigger DomTimeline m
            , PerformEvent DomTimeline m
-           , PostBuild DomTimeline m
            , PrimMonad m
            , MonadSample DomTimeline (Performable m)
            , DOM.MonadJSM m
@@ -221,7 +224,7 @@ runFrontendWithConfigsAndCurrentRoute mode configs validFullEncoder frontend = d
                 _frontend_body frontend
                 switchover' <- case _frontendMode_hydrate mode of
                   True -> lift $ lift $ lift $ lift $ HydrationDomBuilderT $ asks _hydrationDomBuilderEnv_switchover
-                  False -> getPostBuild
+                  False -> now
                 performEvent_ $ liftIO (fire ()) <$ switchover'
               pure switchover''
         pure ()
@@ -229,7 +232,7 @@ runFrontendWithConfigsAndCurrentRoute mode configs validFullEncoder frontend = d
     then runHydrationWidgetWithHeadAndBody (pure ()) w
     else runImmediateWidgetWithHeadAndBody w
 
-type FrontendWidgetT r = RoutedT DomTimeline r (SetRouteT DomTimeline r (RouteToUrlT r (ConfigsT (CookiesT (HydratableT (PostBuildT DomTimeline (StaticDomBuilderT DomTimeline (PerformEventT DomTimeline DomHost))))))))
+type FrontendWidgetT r = RoutedT DomTimeline r (SetRouteT DomTimeline r (RouteToUrlT r (ConfigsT (CookiesT (HydratableT (StaticDomBuilderT DomTimeline (PerformEventT DomTimeline DomHost)))))))
 
 renderFrontendHtml
   :: MonadIO m

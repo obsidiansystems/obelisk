@@ -1,3 +1,7 @@
+-- The NotReady and PostBuild instances below keep user code compiling, although reflex deprecates both
+-- classes.
+{-# OPTIONS_GHC -Wno-deprecations #-}
+
 module Obelisk.Route.Frontend
   ( module Obelisk.Route
   , pattern (:~)
@@ -591,7 +595,7 @@ scrollToTop e = prerender_ blank $ performEvent_ $ ffor e $ \_ ->
 dynRouteLink
   :: forall t m a route
    . ( DomBuilder t m
-     , PostBuild t m
+     , MonadHold t m
      , RouteToUrl route m
      , SetRoute t route m
      , Prerender t m
@@ -610,7 +614,7 @@ dynRouteLink r w = do
 dynRouteLinkImpl
   :: forall t m a route
    . ( DomBuilder t m
-     , PostBuild t m
+     , MonadHold t m
      , RouteToUrl route m
      , SetRoute t route m
      )
@@ -637,7 +641,7 @@ dynRouteLinkImpl dr w = do
 routeLinkDynAttr
   :: forall t m a route
    . ( DomBuilder t m
-     , PostBuild t m
+     , MonadHold t m
      , RouteToUrl (R route) m
      , SetRoute t (R route) m
      , Prerender t m
@@ -658,7 +662,7 @@ routeLinkDynAttr dAttr dr w = do
 routeLinkDynAttrImpl
   :: forall t m a route
    . ( DomBuilder t m
-     , PostBuild t m
+     , MonadHold t m
      , RouteToUrl (R route) m
      , SetRoute t (R route) m
      )

@@ -4,10 +4,13 @@ This project's release branch is `master`. This log is written from the perspect
 
 ## Unreleased
 
-* `reflex-dom` is bumped to 0.7.0.0 and `reflex-dom-core` to 0.9.0.0, which
-  require `ghcjs-dom` 0.10. Its bindings are regenerated from the current
-  web specifications, so code that uses `GHCJS.DOM` or `JSDOM` directly can
-  need changes. The
+* `reflex` is bumped to 0.11.0.0, `reflex-dom` to 0.8.0.0 and
+  `reflex-dom-core` to 0.10.0.0. `getPostBuild` is now the same as `now`, and
+  `PostBuild` and `NotReady` are deprecated. `ObeliskWidget` still includes
+  `PostBuild`. `FrontendWidgetT` no longer has a `PostBuildT` layer.
+* `reflex-dom` requires `ghcjs-dom` 0.10. Its bindings are regenerated from
+  the current web specifications, so code that uses `GHCJS.DOM` or `JSDOM`
+  directly can need changes. The
   [list of changes](https://github.com/ghcjs/jsaddle-dom/blob/master/API-CHANGES-0.10.md)
   has every difference.
 * `scrollTo`, `scrollBy`, `scroll` and `scrollIntoView` from `ghcjs-dom` 0.10

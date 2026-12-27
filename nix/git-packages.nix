@@ -9,6 +9,10 @@ let github = owner: repo: rev: sha256: builtins.fetchTarball {
       "1hkskkk5hzvdzz9yk831426b2xppcc05dc5ly08s9rhpff3f9x0m";
 
 in {
+  # Waiting for the 0.11.0.0 Hackage release
+  reflex = github "reflex-frp" "reflex" "e58274c5cf0738d51da69e5394762790d6351078"
+    "0dm1cxkacvfsajlpv198b5xaywww9m9pb22zbgrsks2f1qgndy48";
+
   # Waiting for the 0.10.0.1 Hackage releases
   # https://github.com/ghcjs/jsaddle-dom/pull/27
   jsaddle-dom = github "ghcjs" "jsaddle-dom" "37a990f15ce15c7b19a4fb9f2d30e5508215f155"
