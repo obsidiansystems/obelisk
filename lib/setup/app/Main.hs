@@ -119,7 +119,7 @@ addFrontend :: Options -> FrontendTarget -> Either String Options
 addFrontend options target =
   case optionPendingFrontend options of
     Just _ ->
-      Left "obelisk-host prepare: --frontend requires --optimization 0|1|2 before another --frontend"
+      Left "obelisk-host prepare: --frontend wasm|js requires --optimization 0|1|2 before another --frontend"
     Nothing ->
       case optionPendingOptimisation options of
         Just opt ->
@@ -134,7 +134,7 @@ addOptimisation :: Options -> Optimisation -> Either String Options
 addOptimisation options opt =
   case optionPendingOptimisation options of
     Just _ ->
-      Left "obelisk-host prepare: --optimization specified more than once for one --frontend"
+      Left "obelisk-host prepare: --optimization 0|1|2 specified twice before --frontend wasm|js"
     Nothing ->
       case optionPendingFrontend options of
         Just target ->

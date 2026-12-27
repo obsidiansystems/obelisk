@@ -29,7 +29,7 @@ setup.
 The experimental [`sandstone` shell](sandstone-wasm.md) uses cabal-sandstone
 for native and Wasm compilation. A plan-aware proxy performs asset generation
 and JSFFI assembly on the host before native source snapshotting. Ordinary
-Cabal outside that shell continues to use the Setup hooks; do not globally
+Cabal outside that shell continues to use the Setup hooks. Do not globally
 enable `CABAL_BUILD_BACKEND` for those hooks.
 
 To go fully nix-free:

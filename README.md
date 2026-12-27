@@ -127,10 +127,11 @@ nix-shell -A haskell-nix  # or: nix develop
 ```
 
 For experimental per-module native and Wasm builds on x86_64 Linux, use
-`nix-shell -A sandstone` or `nix develop .#sandstone`. This requires a Nix
-2.36+ daemon with dynamic/content-addressed derivations and `builder-rpc-v0`.
-Host preparation runs before source snapshotting; production build backends are unchanged.
-See [Sandstone builds](docs/sandstone-wasm.md) for requirements and limits.
+`nix-shell -A sandstone` or `nix develop .#sandstone`. The shell requires a Nix
+2.36+ daemon with content-addressed and dynamic derivations and `builder-rpc-v0`.
+Host preparation runs before source snapshotting. The shell does not change
+production build backends. See [Sandstone builds](docs/sandstone-wasm.md) for
+requirements and limits.
 
 ### ob-init
 
@@ -150,9 +151,9 @@ ob-run                   # serve on :8000
 ob-run -- --port=8017    # args after -- go to cabal run (then the backend)
 ```
 
-Disables optimizations (`-O0`) for fast rebuilds. The frontend is cross-compiled
-(WASM by default) by the frontend Setup hook, or by host preparation in the
-Sandstone shell.
+Disables optimizations (`-O0`) for fast rebuilds. The frontend Setup hook
+cross-compiles the frontend with WASM as the default, or host preparation
+cross-compiles it in the Sandstone shell.
 
 ### ob-repl
 

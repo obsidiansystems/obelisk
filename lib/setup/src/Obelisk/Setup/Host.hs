@@ -1,10 +1,9 @@
--- | Host-side orchestration for Obelisk projects: static asset generation and
--- manifest generation, frontend cross-builds and bundle assembly, and the
--- in-tree data symlinks the development environment expects.
+-- | Host operations for Obelisk projects: static asset generation, manifest
+-- generation, frontend cross-builds, bundle assembly, and the in-tree data
+-- symlinks that the development environment expects.
 --
 -- Both the plain Cabal @Setup.hs@ hooks and the native @obelisk-host@
--- executable delegate to this module, so there is one implementation of each
--- host operation.
+-- executable call this module, so each host operation has one implementation.
 module Obelisk.Setup.Host
   ( HostLayout (..)
   , defaultHostLayout
@@ -70,7 +69,7 @@ import Obelisk.Setup.Utils
   , symlinkRelative
   )
 
--- | The in-tree paths host preparation reads and writes.
+-- | Host preparation reads and writes these in-tree paths.
 data HostLayout = HostLayout
   { projectRoot :: FilePath
   , backendDataDir :: FilePath
@@ -82,7 +81,7 @@ data HostLayout = HostLayout
   }
   deriving (Eq, Show)
 
--- | The default Obelisk skeleton layout rooted at the given project directory.
+-- | Build the default Obelisk skeleton layout for the given project directory.
 defaultHostLayout :: FilePath -> HostLayout
 defaultHostLayout root =
   HostLayout
@@ -95,11 +94,11 @@ defaultHostLayout root =
     , jsDistDir = root </> "dist-js"
     }
 
--- | Which cross-compiled frontend bundle to produce.
+-- | This type names the cross-compiled frontend bundle to produce.
 data FrontendTarget = FrontendWasm | FrontendJs
   deriving (Eq, Show)
 
--- | The optimization level passed to the frontend cross-build.
+-- | This type sets the optimization level for the frontend cross-build.
 data Optimisation = OptNone | OptNormal | OptMax
   deriving (Eq, Show)
 
@@ -114,8 +113,9 @@ optimisationFlags OptNone = optLevelFlags NoOptimisation
 optimisationFlags OptNormal = optLevelFlags NormalOptimisation
 optimisationFlags OptMax = optLevelFlags MaximumOptimisation
 
--- | The host work a native build plan asks for. Static generation always runs
--- before any frontend cross-build, and data symlinks are written afterwards.
+-- | This type holds the host work that a native build plan asks for. Static
+-- generation always runs before any frontend cross-build, and the plan writes
+-- data symlinks afterwards.
 data HostPlan = HostPlan
   { hostPlanStatic :: Bool
   , hostPlanFrontends :: [(FrontendTarget, Optimisation)]
@@ -131,14 +131,14 @@ defaultHostPlan =
     , hostPlanLinkBackend = False
     }
 
--- | Whether the current hook process is an install-builder sandbox that has
--- already had host preparation performed explicitly.
+-- | Return whether the current hook process runs in an install-builder sandbox
+-- where host preparation already ran explicitly.
 hostPrepared :: IO Bool
 hostPrepared = do
   value <- lookupEnv "OBELISK_SANDSTONE_HOST_PREPARED"
   pure $ value == Just "1"
 
--- | Remove Sandstone backend selection from the environment before spawning
+-- | Remove Sandstone backend selection from the environment before starting
 -- any host-side child process. A cross dispatcher sets its own backend.
 clearHostBackendEnv :: IO ()
 clearHostBackendEnv = do
@@ -171,10 +171,10 @@ prepareStatic layout = do
   hPutStrLn stderr $
     "[Setup] Generated Obelisk.Generated.Static (" <> show (Map.size paths) <> " files)"
 
--- | Check that the generated @Obelisk.Generated.Static@ module was supplied by
--- host preparation. In an install-builder sandbox the package directory may be
--- the only project directory present, so also accept package-relative source
--- layouts.
+-- | Check that host preparation supplied the generated
+-- @Obelisk.Generated.Static@ module. In an install-builder sandbox the package
+-- directory may be the only project directory present, so this function also
+-- accepts package-relative source layouts.
 validateStaticModule :: IO ()
 validateStaticModule = do
   mRoot <- findProjectRootMaybe
@@ -246,7 +246,7 @@ buildFrontendWithGhcjs layout extraFlags = do
   callInRoot ghcjsCabal (mkArgs (["build", "exe:frontend", "--builddir=" <> distJs] <> extraFlags))
 
 -- | Assemble the cross-built frontend into its @.jsexe@ directory and return
--- that directory. Does not update the in-tree data symlinks.
+-- that directory. It does not update the in-tree data symlinks.
 assembleFrontend :: HostLayout -> FrontendTarget -> Optimisation -> IO FilePath
 assembleFrontend layout target opt = do
   let optFlags = optimisationFlags opt

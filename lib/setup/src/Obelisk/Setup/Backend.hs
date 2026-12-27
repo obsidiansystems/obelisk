@@ -1,7 +1,7 @@
 -- | Backend Setup.hs hook for projects that still build @backend@ as a custom
--- package. Symlinks frontend assets into @backend\/data\/@ before build. In a
--- prepare-native Sandstone install builder it omits that host work and
--- compiles normally.
+-- package. It symlinks frontend assets into @backend\/data\/@ before build.
+-- A prepare-native Sandstone install builder skips this host work and compiles
+-- normally.
 module Obelisk.Setup.Backend (main) where
 
 import Control.Monad (unless)

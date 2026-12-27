@@ -1,7 +1,7 @@
 -- | Static manifest Setup.hs hook. On the host it delegates static generation,
--- manifest generation, and data linking to "Obelisk.Setup.Host". In a
--- prepared Sandstone install builder it leaves generation to the host phase.
--- The generated module is compiled by the separate Simple package.
+-- manifest generation, and data linking to "Obelisk.Setup.Host". A prepared
+-- Sandstone install builder leaves generation to the host phase.
+-- The separate Simple package compiles the generated module.
 module Obelisk.Setup.Static (main) where
 
 import Control.Monad (unless)

@@ -1,14 +1,13 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 
--- | The plan-aware proxy that @CABAL_BUILD_BACKEND@ names for native
--- Sandstone builds.
+-- | This module implements the proxy that @CABAL_BUILD_BACKEND@ names for
+-- native Sandstone builds.
 --
--- Every build backend subcommand other than @build-units@ is forwarded
--- unchanged. For @build-units@, the proxy decodes cabal's
--- 'BuildUnitsRequest' to see which local packages the pruned plan selects,
--- runs the shared @obelisk-host prepare@ tool on the host before Sandstone
--- stages any sources, and then forwards the original request bytes to the
--- real Sandstone backend unchanged.
+-- It forwards every build backend subcommand except @build-units@ unchanged.
+-- For @build-units@, it decodes cabal's 'BuildUnitsRequest' to find the local
+-- packages that the pruned plan selects. It runs the shared @obelisk-host
+-- prepare@ tool on the host before Sandstone stages sources, then forwards the
+-- original request bytes to the real Sandstone backend.
 module Obelisk.Sandstone.HostProxy
   ( FrontendTarget (..)
   , HostPlan (..)
@@ -60,13 +59,14 @@ import System.Process
   , waitForProcess
   )
 
--- | Which cross frontend the build plan selects.
+-- | This type names the cross frontend that the build plan selects.
 data FrontendTarget
   = FrontendWasm
   | FrontendJs
   deriving (Eq, Ord, Show)
 
--- | The host work a build-units request needs, derived from the plan.
+-- | This type holds the host work that a build-units request needs, derived
+-- from the plan.
 data HostPlan = HostPlan
   { hostPlanStatic :: Bool
   , hostPlanFrontend :: Maybe (FrontendTarget, OptimisationLevel)
@@ -80,7 +80,7 @@ hostPlanHasWork plan =
     || maybe False (const True) (hostPlanFrontend plan)
     || hostPlanLinkBackend plan
 
--- | The exact arguments for @obelisk-host prepare@.
+-- | Return the exact arguments for @obelisk-host prepare@.
 hostPlanArguments :: FilePath -> HostPlan -> [String]
 hostPlanArguments projectRoot plan =
   [ "prepare"
@@ -121,7 +121,7 @@ frontendJsPackage = mkPackageName "frontend-js"
 backendPackage = mkPackageName "backend"
 
 -- | Derive the host preparation plan from the request's pruned component
--- graph, its root closure and the local source packages of its plan.
+-- graph, root closure, and local source packages.
 hostPlanForRequest :: BuildUnitsRequest -> Either String HostPlan
 hostPlanForRequest request@BuildUnitsRequest{buildUnitsComponentPlan = componentPlan, buildUnitsRootNodes = rootNodes} = do
   nodes <-
@@ -146,7 +146,7 @@ hostPlanForRequest request@BuildUnitsRequest{buildUnitsComponentPlan = component
           ++ show frontendWasmPackage
           ++ " and "
           ++ show frontendJsPackage
-          ++ "; they prepare the same frontend/data links and cannot run together. "
+          ++ ". Both prepare the same frontend/data links, so they cannot run together. "
           ++ "Select one frontend with -f wasm or -f js, or use -f native."
       )
   frontend <-
@@ -191,7 +191,8 @@ plannedCanonicalKey = \case
     PlannedId pid -> Just (pid, Just (plannedInstantiationComponent planned))
     PreExistingId{} -> Nothing
 
--- | The local source units that the root closure selects, in plan order.
+-- | Return the local source units that the root closure selects, in plan
+-- order.
 selectedLocalUnits
   :: Set.Set (PackageId, Maybe ComponentName)
   -> BuildUnitsRequest
@@ -213,8 +214,8 @@ elaboratedComponentName unit = case elabPkgOrComp unit of
   ElabPackage _ -> Nothing
   ElabComponent component -> compComponentName component
 
--- | Run the proxy. Only @build-units@ is interpreted; all other backend
--- operations are forwarded to @CABAL_SANDSTONE_REAL_BACKEND@ unchanged.
+-- | Run the proxy. It interprets only @build-units@ and forwards all other
+-- backend operations to @CABAL_SANDSTONE_REAL_BACKEND@ unchanged.
 runProxy :: IO ()
 runProxy = do
   arguments <- getArgs
@@ -232,7 +233,9 @@ runBuildUnits realBackend = do
     structuredDecodeOrFailIO inputLazy >>= \case
       Left problem ->
         dieProxy
-          ( "cannot decode cabal's build-units request, which happens when cabal and this proxy are built from different versions of cabal's types: "
+          ( "cannot decode cabal's build-units request. "
+              ++ "Cabal and this proxy must use the same versions of cabal's types. "
+              ++ "Decoder error: "
               ++ problem
           )
       Right decoded -> pure decoded
@@ -244,10 +247,11 @@ runBuildUnits realBackend = do
   when (hostPlanHasWork plan) $ runHostTool hostTool plan
   forwardProcess realBackend ["build-units"] (Just inputLazy)
 
--- | The environment for host preparation children. It clears the Sandstone
--- backend selection and derivation-file mode, and marks the process as host
--- preparation so a wrapped native cabal runs the raw fork instead of
--- re-entering this proxy. The marker is replaced rather than inherited.
+-- | Build the environment for host preparation children. It removes the
+-- Sandstone backend selection, the derivation-file mode, and any inherited
+-- host preparation marker. It then sets
+-- @OBELISK_SANDSTONE_HOST_PREPARING=1@ so a wrapped native cabal runs the raw
+-- fork instead of this proxy again.
 hostToolEnvironment :: [(String, String)] -> [(String, String)]
 hostToolEnvironment environment =
   filter

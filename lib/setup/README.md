@@ -1,8 +1,8 @@
 # obelisk-setup
 
 Cabal `Setup.hs` hooks and the `obelisk-host` executable for Obelisk projects.
-All host-side orchestration lives in `Obelisk.Setup.Host` so the plain Cabal
-hooks and native Sandstone host preparation use one implementation.
+The plain Cabal hooks and native Sandstone host preparation share one
+implementation in `Obelisk.Setup.Host`.
 
 ## Modules
 
@@ -10,59 +10,59 @@ hooks and native Sandstone host preparation use one implementation.
 
 Reusable host orchestration:
 
-- `HostLayout` / `defaultHostLayout` -- the project's data, static, and
-  frontend build directories
-- `HostPlan` -- static generation, frontend cross-builds with optimization,
-  and backend data linking
-- `prepareStatic` -- runs `static/generate`, hashes the output, and writes
-  `Obelisk.Generated.Static`
-- `buildFrontend` / `assembleFrontend` / `prepareFrontend` -- cross-compiles
-  the WASM or GHCJS frontend, extracts JSFFI bindings, copies the bootstrap and
-  WASI shims, optionally optimizes WASM, and links `frontend/data`
-- `linkStaticAssets` / `linkFrontendAssets` / `linkBackend` -- idempotent
-  relative symlinks for the in-tree development data directories
-- `runHostPlan` -- runs static generation before cross-builds, then writes the
-  data symlinks; clears `CABAL_BUILD_BACKEND` before child work
-- `validateStaticModule` -- checks that host preparation supplied the
-  generated module
-- `hostPrepared` -- true only when `OBELISK_SANDSTONE_HOST_PREPARED=1` is
-  explicitly set by an install-builder wrapper
+- `HostLayout` and `defaultHostLayout` describe the project's data, static, and
+  frontend build directories.
+- `HostPlan` covers static generation, frontend cross-builds with optimization,
+  and backend data linking.
+- `prepareStatic` runs `static/generate`, hashes the output, and writes
+  `Obelisk.Generated.Static`.
+- `buildFrontend`, `assembleFrontend`, and `prepareFrontend` handle the
+  frontend. They cross-compile WASM or GHCJS, extract JSFFI bindings, copy the
+  bootstrap and WASI shims, optionally optimize WASM, and link `frontend/data`.
+- `linkStaticAssets`, `linkFrontendAssets`, and `linkBackend` create idempotent
+  relative symlinks for the in-tree development data directories.
+- `runHostPlan` runs static generation before cross-builds, then writes the data
+  symlinks. It clears `CABAL_BUILD_BACKEND` before child work.
+- `validateStaticModule` checks that host preparation supplied the generated
+  module.
+- `hostPrepared` is true only when an install-builder wrapper sets
+  `OBELISK_SANDSTONE_HOST_PREPARED=1`.
 
 ### `Obelisk.Setup.Static`
 
-Pre-build hook that runs static generation and manifest generation through
-`Obelisk.Setup.Host` on the host, and links backend assets there too. Under
-`OBELISK_SANDSTONE_HOST_PREPARED=1` it does not repeat host work. The hook-only
-trigger contains no generated module; the separate Simple package compiles
-the manifest supplied before source snapshotting.
+The pre-build hook runs static generation and manifest generation through
+`Obelisk.Setup.Host` on the host. It also links backend assets there. Under
+`OBELISK_SANDSTONE_HOST_PREPARED=1`, the hook does not repeat host work. The
+hook-only trigger contains no generated module. The separate Simple package
+compiles the manifest supplied before source snapshotting.
 
 ### `Obelisk.Setup.Frontend.{Wasm,Js}`
 
-Build hook that cross-compiles the frontend in a background thread while the
-wrapper package compiles, then assembles and links the bundle through
-`Obelisk.Setup.Host`. Under `OBELISK_SANDSTONE_HOST_PREPARED=1` it only runs
+The build hook cross-compiles the frontend in a background thread while the
+wrapper package compiles. It then assembles and links the bundle through
+`Obelisk.Setup.Host`. Under `OBELISK_SANDSTONE_HOST_PREPARED=1`, it only runs
 the normal wrapper package build.
 
 ### `Obelisk.Setup.Backend`
 
-Compatibility hook for projects that still build `backend` as a custom
-package. It delegates `backend/data` linking to `Obelisk.Setup.Host`; the
-skeleton's `backend` is `build-type: Simple` and gets those links from the
-static and frontend hook host paths.
+Projects that still build `backend` as a custom package can use this
+compatibility hook. It delegates `backend/data` linking to
+`Obelisk.Setup.Host`. The skeleton's `backend` is `build-type: Simple`. The
+static and frontend hook host paths provide those links.
 
 ### `Obelisk.Setup.Utils`
 
 Shared utilities:
 
-- `findProjectRoot` / `findProjectRootMaybe` -- walks up from the current
-  directory to find `cabal.project`
-- `symlink` / `symlinkRelative` -- idempotent symlink creation (removes stale
-  links, skips existing real directories)
-- `crossCabalArgs` / `optLevelFlags` / `strip`
+- `findProjectRoot` and `findProjectRootMaybe` search from the current
+  directory upward for `cabal.project`.
+- `symlink` and `symlinkRelative` create symlinks idempotently. They remove
+  stale links and skip existing real directories.
+- `crossCabalArgs`, `optLevelFlags`, and `strip`
 
 ## Executable
 
-`obelisk-host` is native-only and stages host work before a native Sandstone
+`obelisk-host` is native-only and performs host work before a native Sandstone
 build:
 
 ```text
@@ -72,9 +72,9 @@ obelisk-host prepare --project-root PATH \
   [--link-backend]
 ```
 
-Static generation runs before frontend cross-builds, and data symlinks are
-written afterwards. The tool clears `CABAL_BUILD_BACKEND` before running child
-processes; the Wasm dispatcher sets its own backend for the cross-build.
+The tool runs static generation before frontend cross-builds, then writes the
+data symlinks. It clears `CABAL_BUILD_BACKEND` before running child processes.
+The Wasm dispatcher sets its own backend for the cross-build.
 
 ## Usage
 

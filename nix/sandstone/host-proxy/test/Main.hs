@@ -84,7 +84,7 @@ testCommonSelectsNoHostWork = do
 testHostToolEnvironmentMarksPreparation :: IO ()
 testHostToolEnvironmentMarksPreparation =
   assertEqual
-    "host preparation clears backend vars and replaces the recursion marker"
+    "host preparation clears backend variables and replaces the recursion marker"
     [ ("PATH", "/bin")
     , ("KEEP", "value")
     , ("OBELISK_SANDSTONE_HOST_PREPARING", "1")
@@ -197,7 +197,8 @@ testRootClosurePrunesOtherPackages = do
   let staticCustom = customPacket "obelisk-generated-static-custom" []
       wasm = customPacket "frontend-wasm" [dependency "obelisk-generated-static-custom"]
       backend = customPacket "backend" [dependency "frontend-wasm"]
-      -- Present in the plan but not reachable from the request root.
+      -- This package is present in the plan but is not reachable from the
+      -- request root.
       js = customPacket "frontend-js" []
       fixtures = [staticCustom, wasm, backend, js]
       request =

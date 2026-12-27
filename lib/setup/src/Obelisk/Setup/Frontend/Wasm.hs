@@ -1,7 +1,7 @@
 -- | Frontend Setup.hs hook for WASM. On the host it cross-compiles the
--- frontend in a background thread during build, then assembles and symlinks the
--- output through "Obelisk.Setup.Host". In a prepare-native Sandstone install
--- builder it omits that host work and compiles normally.
+-- frontend in a background thread during build. It then assembles and symlinks
+-- the output through "Obelisk.Setup.Host". A prepare-native Sandstone install
+-- builder skips this host work and compiles normally.
 module Obelisk.Setup.Frontend.Wasm (main) where
 
 import Control.Concurrent (forkIO)

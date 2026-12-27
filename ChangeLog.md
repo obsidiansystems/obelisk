@@ -4,18 +4,18 @@ This project's release branch is `master`. This log is written from the perspect
 
 ## Unreleased
 
-* Pin Reflex 0.10.0.0 for application and library builds, providing GHC 9.14
+* Pin Reflex 0.10.0.0 for application and library builds. This adds GHC 9.14
   support without relaxing the bounds of Reflex 0.9.
-* Build the Wasm C++ runtime with position-independent code, allowing it to
-  link into shared libraries required by Template Haskell.
+* Build the Wasm C++ runtime with position-independent code so it can link
+  into shared libraries required by Template Haskell.
 
-* Experimental `sandstone` development shell on x86_64 Linux: native and Wasm
-  compilation use pinned Obsidian Systems cabal-sandstone and Sandstone forks
-  for per-module builds. Host preparation generates assets and assembles the
-  frontend before source snapshotting. Ordinary Cabal retains its Setup hooks,
-  and production build backends are unchanged.
-  Requires GHC 9.14+ and a Nix 2.36+ daemon with
-  `ca-derivations`, `dynamic-derivations`, and `builder-rpc-v0`.
+* Add an experimental `sandstone` development shell on x86_64 Linux. Native
+  and Wasm compilation use pinned Obsidian Systems cabal-sandstone and Sandstone
+  forks for per-module builds. Host preparation generates assets and assembles
+  the frontend before source snapshotting. Ordinary Cabal retains its Setup hooks.
+  The shell does not change production build backends. The shell requires
+  GHC 9.14+ and a Nix 2.36+ daemon with `ca-derivations`, `dynamic-derivations`,
+  and `builder-rpc-v0`.
 
 * The skeleton's backend is now a Simple package. Its static trigger remains
   a Custom package for ordinary Cabal, but no longer compiles a duplicate
@@ -24,10 +24,10 @@ This project's release branch is `master`. This log is written from the perspect
 * **Breaking:** the skeleton's `backend`, `common` and `frontend` packages
   no longer list `ApplicativeDo`, `Arrows`, `BlockArguments`,
   `TemplateHaskell` or `QuasiQuotes` in `default-extensions`.
-  Splice-using modules enable Template Haskell explicitly, allowing
-  Sandstone to reuse ordinary importers when interfaces remain unchanged.
+  Splice-using modules enable Template Haskell explicitly. Sandstone can then
+  reuse ordinary importers when interfaces remain unchanged.
 * Sandstone package metadata no longer changes with filesystem enumeration
-  order, avoiding needless dependency rebuilds.
+  order. This avoids needless dependency rebuilds.
 * The skeleton's frontend cross build no longer waits for the native
   frontend. Under the `js` or `wasm` flag, `backend` depends only on
   `frontend-js` or `frontend-wasm`, and imports `Frontend.Cross.Javascript`
