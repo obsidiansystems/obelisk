@@ -1,12 +1,37 @@
-# Keep native Setup hooks on the host. Only the Wasm Cabal dispatcher uses
-# Sandstone; the original dispatcher still filters native linker flags.
-{ config, options, lib, pkgs, system, ... }:
+# Prepare host assets before source snapshotting, then compile native and
+# Wasm units through separate Sandstone backends.
+{ config, options, lib, pkgs, system, obeliskLib, ... }:
 
 let
   tools = import ./default.nix {
     inherit system;
     inputs = config.inputs // { inherit pkgs; };
   };
+  nativeCompiler = config.haskell-nix.project.pkg-set.config.ghc.package;
+  nativeBackend = tools.cabalSandstoneWith {
+    ghc = config.haskell-nix.project.shell.ghc;
+    systemDependencies = nativeCompiler.depsBuildTarget
+      ++ nativeCompiler.depsTargetTargetPropagated;
+  };
+  preparedInstallBuilder = pkgs.writeShellScriptBin "cabal-sandstone-install-unit" ''
+    export OBELISK_SANDSTONE_HOST_PREPARED=1
+    exec ${tools.builderExecutables.install-unit}/bin/cabal-sandstone-install-unit "$@"
+  '';
+  nativeRealBackend = pkgs.writeShellScriptBin "obelisk-native-build-backend" ''
+    export CABAL_SANDSTONE_INSTALL_UNIT_BUILDER=${preparedInstallBuilder}
+    exec ${nativeBackend}/bin/cabal-sandstone-build-backend "$@"
+  '';
+  nativeCabal = pkgs.writeShellScriptBin "cabal" ''
+    if [ "''${OBELISK_SANDSTONE_HOST_PREPARING:-}" = 1 ]; then
+      unset CABAL_BUILD_BACKEND
+      exec ${tools.cabal-fork}/bin/cabal "$@"
+    fi
+    export CABAL_BUILD_BACKEND=${tools.obelisk-sandstone-host}/bin/obelisk-sandstone-host
+    export CABAL_SANDSTONE_REAL_BACKEND=${nativeRealBackend}/bin/obelisk-native-build-backend
+    export OBELISK_HOST_TOOL=${obeliskLib.obelisk-host.haskell-nix}
+    export PATH=${tools.nix}/bin:"$PATH"
+    exec ${tools.cabal-fork}/bin/cabal "$@"
+  '';
   originalWrappers = options.cross-wrappers.default;
 in {
   cross-wrappers = lib.mkForce ({ ghc, pkgs }:
@@ -46,9 +71,10 @@ in {
       '') wrappers
   );
 
+  shell.nativeBuildInputs = [ nativeCabal ];
   shell.shellHook = lib.mkAfter ''
-    # A globally enabled backend would sandbox native Custom Setup hooks,
-    # which need sibling source directories and start the Wasm build.
+    # Select backends per command, not globally for arbitrary child tools.
     export CABAL_BUILD_BACKEND=
+    export PATH=${nativeCabal}/bin:"$PATH"
   '';
 }

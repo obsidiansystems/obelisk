@@ -17,6 +17,13 @@ let src = ../.;
       src = src + "/lib/asset/manifest";
     };
 
+    obelisk-host-project = nix-haskell {
+      name = "obelisk-host";
+      src = src + "/lib/setup";
+      cabalProject = "packages: .";
+      source-repository-packages.obelisk-asset-manifest = src + "/lib/asset/manifest";
+    };
+
 in rec {
   inherit src;
 
@@ -47,6 +54,11 @@ in rec {
   obelisk-asset-manifest-generate = {
     haskell-nix = "${obelisk-asset-manifest.haskell-nix.project.hsPkgs.obelisk-asset-manifest.components.exes.obelisk-asset-manifest-generate}/bin/obelisk-asset-manifest-generate";
     nixpkgs = "${obelisk-asset-manifest.nixpkgs.project.packages.obelisk-asset-manifest}/bin/obelisk-asset-manifest-generate";
+  };
+
+  obelisk-host = {
+    haskell-nix = "${obelisk-host-project.haskell-nix.project.hsPkgs.obelisk-setup.components.exes.obelisk-host}/bin/obelisk-host";
+    nixpkgs = "${obelisk-host-project.nixpkgs.project.packages.obelisk-setup}/bin/obelisk-host";
   };
 
   # Vendored browser WASI shim for WASM frontend.

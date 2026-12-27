@@ -39,18 +39,12 @@ license:            BSD-3-Clause
 
 -- A copyright notice.
 -- copyright:
-build-type:         Custom
+build-type:         Simple
 data-dir:           data
 data-files:         .keep
 
 -- Extra doc files to be distributed with the package, such as a CHANGELOG or a README.
 extra-doc-files:
-
-custom-setup
-  setup-depends:
-    base >= 4.7 && < 5,
-    Cabal >= 3.0 && < 4,
-    obelisk-setup
 
 -- Extra source files to be distributed with the package, such as examples, or a tutorial module.
 -- extra-source-files:

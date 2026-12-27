@@ -9,11 +9,17 @@ This project's release branch is `master`. This log is written from the perspect
 * Build the Wasm C++ runtime with position-independent code, allowing it to
   link into shared libraries required by Template Haskell.
 
-* Experimental `sandstone` development shell on x86_64 Linux: the Wasm
-  Cabal dispatcher uses pinned Obsidian Systems cabal-sandstone and Sandstone forks for
-  per-module builds. Native Setup hooks and production builds keep their
-  existing paths. Requires GHC 9.14+ and a Nix 2.36+ daemon with
+* Experimental `sandstone` development shell on x86_64 Linux: native and Wasm
+  compilation use pinned Obsidian Systems cabal-sandstone and Sandstone forks
+  for per-module builds. Host preparation generates assets and assembles the
+  frontend before source snapshotting. Ordinary Cabal retains its Setup hooks,
+  and production build backends are unchanged.
+  Requires GHC 9.14+ and a Nix 2.36+ daemon with
   `ca-derivations`, `dynamic-derivations`, and `builder-rpc-v0`.
+
+* The skeleton's backend is now a Simple package. Its static trigger remains
+  a Custom package for ordinary Cabal, but no longer compiles a duplicate
+  generated manifest. Existing projects need this layout for native Sandstone.
 
 * **Breaking:** the skeleton's `backend`, `common` and `frontend` packages
   no longer list `ApplicativeDo`, `Arrows`, `BlockArguments`,

@@ -1,11 +1,11 @@
-# Sandstone-accelerated Wasm builds
+# Sandstone-accelerated native and Wasm builds
 
-Obelisk has an **experimental** shell that uses
-[cabal-sandstone](https://github.com/parenthetical/cabal-sandstone) for the
-nested Wasm frontend build. Native Cabal orchestration, JSFFI extraction,
-asset assembly, and production Nix builds stay on their existing paths.
-This is a scoped development acceleration feature, not a claim that upstream
-cabal-sandstone supports every Wasm package.
+Obelisk's **experimental** Sandstone shell compiles native application packages
+and the Wasm frontend through
+[cabal-sandstone](https://github.com/obsidiansystems/cabal-sandstone).
+Asset generation, frontend orchestration, and JSFFI assembly run on the host
+before the backend snapshots sources. Production Nix builds and ordinary
+Cabal outside this shell retain their existing build backends.
 
 ## Prerequisites and use
 
@@ -29,17 +29,22 @@ Then use the normal development command:
 
 ```sh
 cabal build backend
+cabal build backend -f native   # skip frontend cross-compilation
+cabal run backend
+cabal repl lib:common
 ```
 
-The native `cabal` remains ordinary Cabal. The native Custom Setup hook finds
-the `wasm32-unknown-wasi` dispatcher, and **only that dispatcher's `cabal`
-command** selects the Cabal fork and Sandstone backend. To invoke the
-accelerated cross-build directly, use the dispatcher rather than the similarly
-named `wasm32-unknown-wasi-cabal` compatibility script:
+The shell's native `cabal` uses a plan-aware host-preparation proxy. Cabal's
+resolved targets and flags determine which host tasks run: static generation
+first, then any frontend cross-build and bundle assembly, then runtime data
+links. Only after preparation succeeds does the native Sandstone backend
+snapshot and compile sources. A common-library-only build does not generate
+assets or build a frontend.
 
-```sh
-wasm32-unknown-wasi cabal build exe:frontend --builddir=dist-wasm
-```
+The Wasm dispatcher selects its own compiler and backend for the nested build.
+Its target prefix follows the selected compiler (`wasm32-unknown-wasip1`,
+`wasm32-unknown-wasi`, or `wasm32-wasi`). Backend activation is per command,
+not a global login-session setting.
 
 The default development shells and release builds retain their existing build
 backends. The wrapper
@@ -61,17 +66,19 @@ The scope is deliberately narrow:
 - Dependencies already installed in the haskell.nix shell compiler's package
   database remain prebuilt; Sandstone builds units Cabal actually needs to
   compile.
-- Local `Simple` units, including Obelisk's `common` and `frontend` packages,
+- Local `Simple` units, including Obelisk's `backend`, `common` and `frontend` packages,
   are eligible for per-module caching.
 - `Custom` and `Hooks` packages are built whole by their own setup code and do
   not receive per-module caching ([upstream build-type limit](https://github.com/parenthetical/cabal-sandstone/blob/c4900ab19251b2197fcd7e918553f118cd3b39bb/README.md#limits)).
-- Obelisk's `frontend-wasm` and backend setup packages stay native. Their
-  hooks locate sibling project directories, start the cross-build, and
-  assemble the browser bundle; those operations must not be moved into a
-  per-package Wasm sandbox. Sandstone itself compiles a Custom `Setup.hs` with
-  the unit's compiler and then executes it, which is not a native-Setup
-  cross-compilation protocol ([whole-package build](https://github.com/parenthetical/cabal-sandstone/blob/c4900ab19251b2197fcd7e918553f118cd3b39bb/cabal-sandstone/src/CabalSandstone/InstallUnit.hs#L260-L290),
-  [Obelisk cross-package exclusion](../skeleton/cabal.project)).
+- The small static/frontend trigger packages remain native Custom packages
+  for ordinary Cabal compatibility. In the Sandstone shell, host preparation
+  performs their filesystem work first, and an explicit install-builder
+  signal prevents those hooks from repeating it in a sandbox. Their package
+  builds still run normally. The static trigger has no Haskell modules;
+  the generated manifest is compiled once by its separate Simple package.
+- Existing projects should adopt the updated skeleton's Simple backend and
+  hook-only static trigger before using native Sandstone. This is not generic
+  support for arbitrary Custom hooks that read outside their package.
 
 For a `Simple` package, files read by Template Haskell or CPP must be listed in
 `extra-source-files` or `data-files`. Sandstone uses the package's `sdist`

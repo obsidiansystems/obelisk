@@ -11,16 +11,12 @@ custom-setup
     Cabal >= 3.0 && < 4,
     obelisk-setup
 
+-- This package orders host generation before the Simple manifest package.
+-- It does not compile a second copy of the generated module.
 library
-    build-depends:      base
-                        --
-                      , ghc-prim
-                      , obelisk-setup
-                      , text
-
-    hs-source-dirs:     src
-    exposed-modules:    Obelisk.Generated.Static
-
+    -- Nix builds this trigger as Simple, so its shell must also see the
+    -- setup library through the ordinary dependency closure.
+    build-depends:      base, obelisk-setup
     default-language:   Haskell2010
 
     if (arch(javascript) || arch(wasm32))
