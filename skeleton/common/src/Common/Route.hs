@@ -1,3 +1,5 @@
+{-# LANGUAGE TemplateHaskell #-}
+
 module Common.Route where
 
 import Data.Functor.Identity (Identity)

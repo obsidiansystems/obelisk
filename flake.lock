@@ -67,6 +67,119 @@
         "type": "github"
       }
     },
+    "cabal-sandstone": {
+      "inputs": {
+        "cabal-source": "cabal-sandstone-cabal-source",
+        "haskell-nix-source": "cabal-sandstone-haskell-nix-source",
+        "hnix-store-source": "cabal-sandstone-hnix-store-source",
+        "nix-fork-source": "cabal-sandstone-nix-fork-source",
+        "sandstone-source": "cabal-sandstone-sandstone-source"
+      },
+      "locked": {
+        "lastModified": 1798228345,
+        "narHash": "sha256-PRVpirDilIImPEh92MSZebS2gKFzuS98PoRjRU/r0+I=",
+        "owner": "obsidiansystems",
+        "repo": "cabal-sandstone",
+        "rev": "35029e9ae9418e8429dadfdad28921e71cfbe3dc",
+        "type": "github"
+      },
+      "original": {
+        "owner": "obsidiansystems",
+        "repo": "cabal-sandstone",
+        "rev": "35029e9ae9418e8429dadfdad28921e71cfbe3dc",
+        "type": "github"
+      }
+    },
+    "cabal-sandstone-cabal-source": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797175386,
+        "narHash": "sha256-KDEr5tGY5K83Zu1evgDxp5FgsUyv9r/GseKXnUnMiuA=",
+        "ref": "cabal-graph-planning",
+        "rev": "3163e13f1ee5b8f439aaa081c2013d5ba2f0cf89",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/parenthetical/cabal"
+      },
+      "original": {
+        "ref": "cabal-graph-planning",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/parenthetical/cabal"
+      }
+    },
+    "cabal-sandstone-haskell-nix-source": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795812018,
+        "narHash": "sha256-oCt53UWf5q1o7AS1Qfqru46ICSB9HIchi/1wNwqeq78=",
+        "ref": "cabal-sandstone",
+        "rev": "a4e202f5b2826c4d9352a079feaf916ed0a813d1",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/parenthetical/haskell.nix"
+      },
+      "original": {
+        "ref": "cabal-sandstone",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/parenthetical/haskell.nix"
+      }
+    },
+    "cabal-sandstone-hnix-store-source": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795823665,
+        "narHash": "sha256-ztNR+JshI6oDiU+FIs4Zm58rGHm2Fo/Tc5JheTD9aHQ=",
+        "ref": "cabal-sandstone-to-upstream",
+        "rev": "028376e4d77adcb5b410f51cc5a7ff9ed7716815",
+        "shallow": true,
+        "submodules": true,
+        "type": "git",
+        "url": "https://github.com/parenthetical/hnix-store"
+      },
+      "original": {
+        "ref": "cabal-sandstone-to-upstream",
+        "shallow": true,
+        "submodules": true,
+        "type": "git",
+        "url": "https://github.com/parenthetical/hnix-store"
+      }
+    },
+    "cabal-sandstone-nix-fork-source": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796023705,
+        "narHash": "sha256-/PbgAXKSTvGf3kAQH6G1tCFgcAez9NRtpzQLnu8Hvkg=",
+        "ref": "cabal-sandstone",
+        "rev": "a3661aeabdc8530ea9c47ae3f8edfaa47ffd5953",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/parenthetical/nix"
+      },
+      "original": {
+        "ref": "cabal-sandstone",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/parenthetical/nix"
+      }
+    },
+    "cabal-sandstone-sandstone-source": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798206864,
+        "narHash": "sha256-Y/c5SGmJvK9REkTa+TJ2vTsP9gi+bycLB4U7K8SqvNY=",
+        "ref": "obelisk-wasm",
+        "rev": "c0c2a463528d65f5c134c1975c83293ddd739c8f",
+        "type": "git",
+        "url": "https://github.com/obsidiansystems/sandstone"
+      },
+      "original": {
+        "ref": "obelisk-wasm",
+        "type": "git",
+        "url": "https://github.com/obsidiansystems/sandstone"
+      }
+    },
     "cardano-shell": {
       "flake": false,
       "locked": {
@@ -740,6 +853,7 @@
     },
     "root": {
       "inputs": {
+        "cabal-sandstone": "cabal-sandstone",
         "flake-compat": [
           "nix-haskell",
           "flake-compat"

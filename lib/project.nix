@@ -17,6 +17,7 @@ in {
   cabalProject = cabal.inline-cabal-project ./. "cabal.project";
 
   source-repository-packages = {
+    reflex = import ../nix/reflex.nix;
     reflex-dom = ../deps/reflex-dom/reflex-dom;
     reflex-dom-core = ../deps/reflex-dom/reflex-dom-core;
     chrome-test-utils = ../deps/reflex-dom/chrome-test-utils;

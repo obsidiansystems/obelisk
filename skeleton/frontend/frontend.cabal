@@ -121,7 +121,6 @@ common common
     , PostfixOperators
     , QualifiedDo
     , QuantifiedConstraints
-    , QuasiQuotes
     , RankNTypes
     , RecursiveDo
     , RequiredTypeArguments
@@ -129,7 +128,6 @@ common common
     , ScopedTypeVariables
     , StandaloneDeriving
     , StandaloneKindSignatures
-    , TemplateHaskell
     , TemplateHaskellQuotes
     , TransformListComp
     , TupleSections
@@ -199,9 +197,12 @@ library
                     , reflex-dom
 
     if !(arch(javascript) || arch(wasm32))
+      hs-source-dirs:   src-native
       cpp-options:      -DNOT_REPL
       other-modules:    Paths_frontend
       build-depends:    file-embed
+    else
+      hs-source-dirs:   src-cross
 
     -- Directories containing source files.
     hs-source-dirs:   src

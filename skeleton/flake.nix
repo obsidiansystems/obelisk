@@ -4,6 +4,7 @@
 
     obelisk.url = ./deps/obelisk;
     nix-haskell.follows = "obelisk/nix-haskell";
+    cabal-sandstone.follows = "obelisk/cabal-sandstone";
 
     nixpkgs.follows = "obelisk/nixpkgs";
     flake-compat.follows = "obelisk/flake-compat";
@@ -44,6 +45,8 @@
         in {
           default = shells.haskell-nix;
           inherit (shells) nixpkgs;
+        } // lib.optionalAttrs (system == "x86_64-linux") {
+          inherit (shells) sandstone;
         });
     };
 

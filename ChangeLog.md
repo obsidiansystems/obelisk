@@ -4,17 +4,37 @@ This project's release branch is `master`. This log is written from the perspect
 
 ## Unreleased
 
+* Pin Reflex 0.10.0.0 for application and library builds. This adds GHC 9.14
+  support without relaxing the bounds of Reflex 0.9.
+* Build the Wasm C++ runtime with position-independent code so it can link
+  into shared libraries required by Template Haskell.
+
+* Add an experimental `sandstone` development shell on x86_64 Linux. Native
+  and Wasm compilation use pinned Obsidian Systems cabal-sandstone and Sandstone
+  forks for per-module builds. Host preparation generates assets and assembles
+  the frontend before source snapshotting. Ordinary Cabal retains its Setup hooks.
+  The shell does not change production build backends. The shell requires
+  GHC 9.14+ and a Nix 2.36+ daemon with `ca-derivations`, `dynamic-derivations`,
+  and `builder-rpc-v0`.
+
+* The skeleton's backend is now a Simple package. Its static trigger remains
+  a Custom package for ordinary Cabal, but no longer compiles a duplicate
+  generated manifest. Existing projects need this layout for native Sandstone.
+
 * **Breaking:** the skeleton's `backend`, `common` and `frontend` packages
-  no longer list `ApplicativeDo`, `Arrows` and `BlockArguments` in
-  `default-extensions`.
+  no longer list `ApplicativeDo`, `Arrows`, `BlockArguments`,
+  `TemplateHaskell` or `QuasiQuotes` in `default-extensions`.
+  Splice-using modules enable Template Haskell explicitly. Sandstone can then
+  reuse ordinary importers when interfaces remain unchanged.
+* Sandstone package metadata no longer changes with filesystem enumeration
+  order. This avoids needless dependency rebuilds.
 * The skeleton's frontend cross build no longer waits for the native
   frontend. Under the `js` or `wasm` flag, `backend` depends only on
   `frontend-js` or `frontend-wasm`, and imports `Frontend.Cross.Javascript`
   or `Frontend.Cross.Wasm`.
 * `inputs.nix` builds every source and the package set, `inputs.pkgs`, for
   flake and non-flake use alike. `nix/overlays.nix` holds named nixpkgs
-  overlays. `nix/module.nix` applies them to `inputs.pkgs` through
-  nix-haskell's `overlays`.
+  overlays. `nix/module.nix` applies them to the project's module package set.
 * The `init` flake app is documented with its
   `git+https://github.com/obsidiansystems/obelisk?submodules=1` URL.
 * CI uploads what a nix build made to the binary cache, also when the build

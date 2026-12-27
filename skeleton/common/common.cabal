@@ -120,7 +120,6 @@ common common
     , PostfixOperators
     , QualifiedDo
     , QuantifiedConstraints
-    , QuasiQuotes
     , RankNTypes
     , RecursiveDo
     , RequiredTypeArguments
@@ -128,7 +127,6 @@ common common
     , ScopedTypeVariables
     , StandaloneDeriving
     , StandaloneKindSignatures
-    , TemplateHaskell
     , TemplateHaskellQuotes
     , TransformListComp
     , TupleSections

@@ -26,6 +26,12 @@ The obelisk nix shell provides all of these and exports `OBELISK_WASI_SHIM`.
 Entering it once and using plain `cabal` commands inside it is the easiest
 setup.
 
+The experimental [`sandstone` shell](sandstone-wasm.md) uses cabal-sandstone
+for native and Wasm compilation. A plan-aware proxy performs asset generation
+and JSFFI assembly on the host before native source snapshotting. Ordinary
+Cabal outside that shell continues to use the Setup hooks. Do not globally
+enable `CABAL_BUILD_BACKEND` for those hooks.
+
 To go fully nix-free:
 
 - Get the WASM toolchain from
