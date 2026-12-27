@@ -17,8 +17,9 @@ Reusable host orchestration:
 - `prepareStatic` runs `static/generate`, hashes the output, and writes
   `Obelisk.Generated.Static`.
 - `buildFrontend`, `assembleFrontend`, and `prepareFrontend` handle the
-  frontend. They cross-compile WASM or GHCJS, extract JSFFI bindings, copy the
-  bootstrap and WASI shims, optionally optimize WASM, and link `frontend/data`.
+  frontend. They cross-compile WASM or GHCJS, extract JSFFI bindings (caching
+  only that extraction by input content), copy the bootstrap and WASI shims,
+  optionally optimize WASM, and link `frontend/data`.
 - `linkStaticAssets`, `linkFrontendAssets`, and `linkBackend` create idempotent
   relative symlinks for the in-tree development data directories.
 - `runHostPlan` runs static generation before cross-builds, then writes the data
@@ -27,6 +28,23 @@ Reusable host orchestration:
   module.
 - `hostPrepared` is true only when an install-builder wrapper sets
   `OBELISK_SANDSTONE_HOST_PREPARED=1`.
+
+### `Obelisk.Setup.CachedOutput`
+
+Native-only content-addressed cache used for the Node `post-link.mjs` JSFFI
+extraction to `ghc_wasm_jsffi.js`. `cachedOutput` takes the final output path,
+ordered input paths, and an action receiving a temporary output path; it
+returns `True` when the action ran and `False` on a hit. Fingerprints cover
+input paths and bytes plus output bytes. Hits validate the output and a hidden
+dotfile sidecar next to the output; successful actions publish output and
+sidecar atomically after the action succeeds, unique temporary files are
+bracket-cleaned on failure, and inputs are hashed before and after the action
+so mid-action mutation aborts without publishing. Host keys extraction on the
+wasm binary, `post-link.mjs`, its
+`prelude.mjs` template, and the resolved Node executable. The WASM copy,
+bootstrap, WASI shims, and optimization steps are not cached. Host bypasses
+the cache when `NODE_OPTIONS` or `NODE_PATH` is set, since ambient Node
+injection is outside the fingerprinted inputs.
 
 ### `Obelisk.Setup.Static`
 

@@ -25,10 +25,12 @@ module Obelisk.Setup.Host
   , runHostPlan
   ) where
 
-import Control.Monad (forM, forM_, unless, when)
+import Control.Exception (bracket)
+import Control.Monad (forM, forM_, unless, void, when)
 import Data.Foldable (for_)
 import Data.List (intercalate)
 import Data.Map qualified as Map
+import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Distribution.Simple.Compiler (OptimisationLevel (..))
 import Obelisk.Asset.Gather (gatherHashedPaths)
@@ -43,6 +45,7 @@ import System.Directory
   , getCurrentDirectory
   , listDirectory
   , removeFile
+  , renameFile
   )
 import System.Environment (lookupEnv, unsetEnv)
 import System.Exit (ExitCode (..))
@@ -50,9 +53,10 @@ import System.FilePath
   ( isAbsolute
   , takeDirectory
   , takeExtension
+  , takeFileName
   , (</>)
   )
-import System.IO (hPutStrLn, stderr)
+import System.IO (hClose, hPutStrLn, openBinaryTempFile, stderr)
 import System.Process
   ( CreateProcess (..)
   , proc
@@ -61,6 +65,7 @@ import System.Process
   , withCreateProcess
   )
 
+import Obelisk.Setup.CachedOutput (cachedOutput)
 import Obelisk.Setup.Utils
   ( crossCabalArgs
   , findProjectRootMaybe
@@ -270,16 +275,29 @@ assembleWasmFrontend layout optFlags = do
   createDirectoryIfMissing True jsexeDir
   copyFile wasmBin (jsexeDir </> "frontend.wasm")
 
+  nodePath <-
+    findExecutable "node" >>= \case
+      Nothing -> fail "[Setup] node executable not found on PATH"
+      Just path -> pure path
+
   libdir <- getWasmGhcLibdir
   let postLinkMjs = libdir </> "post-link.mjs"
-  hPutStrLn stderr $ "[Setup] Extracting JSFFI: " <> postLinkMjs
-  withCreateProcess
-    (proc "node" [postLinkMjs, "-i", wasmBin, "-o", jsexeDir </> "ghc_wasm_jsffi.js"])
-    $ \_ _ _ ph -> do
-      ec <- waitForProcess ph
-      case ec of
-        ExitSuccess -> pure ()
-        ExitFailure _ -> fail "[Setup] post-link.mjs failed"
+      preludeMjs = libdir </> "prelude.mjs"
+      jsffiOutput = jsexeDir </> "ghc_wasm_jsffi.js"
+      extractionInputs = [wasmBin, postLinkMjs, preludeMjs, nodePath]
+      extract tmpOutput = do
+        hPutStrLn stderr $ "[Setup] Extracting JSFFI: " <> postLinkMjs
+        withCreateProcess
+          (proc nodePath [postLinkMjs, "-i", wasmBin, "-o", tmpOutput])
+          $ \_ _ _ ph -> do
+            ec <- waitForProcess ph
+            case ec of
+              ExitSuccess -> pure ()
+              ExitFailure _ -> fail "[Setup] post-link.mjs failed"
+  nodeCacheUnsafe <- nodeEnvironmentMayInjectCode
+  if nodeCacheUnsafe
+    then runUncachedAtomically jsffiOutput extract
+    else void $ cachedOutput jsffiOutput extractionInputs extract
 
   -- Copy the all.js bootstrap shim (shipped as a data file so this package
   -- and the nix build assemble the jsexe from the same source)
@@ -315,6 +333,37 @@ resolveProjectPath :: HostLayout -> FilePath -> FilePath
 resolveProjectPath layout path
   | isAbsolute path = path
   | otherwise = projectRoot layout </> path
+
+-- | Node preload or module-path settings can add code outside the resolved
+-- executable and inputs, so skip caching rather than store an incomplete key.
+nodeEnvironmentMayInjectCode :: IO Bool
+nodeEnvironmentMayInjectCode = do
+  nodeOptions <- lookupEnv "NODE_OPTIONS"
+  nodePathEnv <- lookupEnv "NODE_PATH"
+  pure (isJust nodeOptions || isJust nodePathEnv)
+
+-- | Run an extraction outside the cache while still replacing the output
+-- atomically and cleaning up after failure.
+runUncachedAtomically :: FilePath -> (FilePath -> IO ()) -> IO ()
+runUncachedAtomically output action = do
+  let dir = takeDirectory output
+  createDirectoryIfMissing True dir
+  bracket
+    ( do
+        (tempOutput, handle) <-
+          openBinaryTempFile dir ("." <> takeFileName output <> ".tmp")
+        hClose handle
+        pure tempOutput
+    )
+    removeTemp
+    ( \tempOutput -> do
+        action tempOutput
+        renameFile tempOutput output
+    )
+  where
+    removeTemp path = do
+      exists <- doesFileExist path
+      when exists $ removeFile path
 
 -- | Copy @\@bjorn3\/browser_wasi_shim@ dist files into the jsexe directory,
 -- renaming @index.js@ to @wasi-shim.js@.

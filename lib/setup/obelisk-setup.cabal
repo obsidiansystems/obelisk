@@ -67,14 +67,36 @@ library
       Obelisk.Setup.Host
       Obelisk.Setup.Static
     other-modules:
+      Obelisk.Setup.CachedOutput
       Paths_obelisk_setup
     autogen-modules:
       Paths_obelisk_setup
     build-depends:
+      bytestring,
       containers,
+      cryptohash-sha256,
       obelisk-asset-manifest,
       process >= 1.6 && < 2,
       text
+
+test-suite cached-output
+  import:           common
+  type:             exitcode-stdio-1.0
+  hs-source-dirs:
+    test
+    src
+  main-is:          CachedOutputSpec.hs
+  other-modules:
+    Obelisk.Setup.CachedOutput
+  ghc-options:      -Wall
+  build-depends:
+    base >= 4.7 && < 5,
+    bytestring,
+    cryptohash-sha256,
+    directory >= 1.3.6 && < 2,
+    filepath >= 1.4 && < 2
+  if arch(javascript) || arch(wasm32)
+    buildable: False
 
 executable obelisk-host
   import: common
