@@ -87,7 +87,7 @@ in rec {
     nixpkgs = proj: proj.packages.${proj.config.obelisk.packages.backend.name};
   };
 
-  source-repository-packages = {
+  source-repository-packages = import ./git-packages.nix // {
     obelisk-asset-manifest = src + "/lib/asset/manifest";
     obelisk-asset-serve-wai = src + "/lib/asset/serve-wai";
     obelisk-backend = src + "/lib/backend";

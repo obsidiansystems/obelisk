@@ -9,10 +9,10 @@ import Data.Text (Text)
 import Data.Text.Encoding qualified as T
 import Data.Traversable (for)
 import GHCJS.DOM
-import GHCJS.DOM.DOMStringMap (get)
 import GHCJS.DOM.Document (getHead)
-import GHCJS.DOM.Element (getInnerHTML)
-import GHCJS.DOM.HTMLElement (HTMLElement (HTMLElement), getDataset)
+import GHCJS.DOM.Element (getAttributeUnchecked)
+import GHCJS.DOM.HTMLElement (HTMLElement (HTMLElement))
+import GHCJS.DOM.Node (getTextContentUnchecked)
 import GHCJS.DOM.NodeList (IsNodeList, getLength, item)
 import GHCJS.DOM.ParentNode (querySelectorAll)
 import GHCJS.DOM.Types (MonadJSM, Node (Node), castTo)
@@ -28,11 +28,9 @@ getConfigs = do
       castTo HTMLElement node >>= \case
         Nothing -> error "Found node with data attribute obelisk-executable-config-inject-key that is not an HTMLElement."
         Just htmlE -> pure htmlE
-    dataset <- getDataset e
     (,)
-      -- the key is camelCased: https://html.spec.whatwg.org/multipage/dom.html#dom-dataset
-      <$> get dataset ("obeliskExecutableConfigInjectKey" :: Text)
-      <*> fmap decodeOrFail (getInnerHTML e)
+      <$> getAttributeUnchecked e ("data-obelisk-executable-config-inject-key" :: Text)
+      <*> fmap decodeOrFail (getTextContentUnchecked e)
   where
     decodeOrFail x = case B64.decode (T.encodeUtf8 x) of
       Left e -> error ("Obelisk.ExecutableConfig.Lookup.getConfigs: error when decoding base64: " <> e)

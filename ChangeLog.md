@@ -4,6 +4,16 @@ This project's release branch is `master`. This log is written from the perspect
 
 ## Unreleased
 
+* `reflex-dom` is bumped to 0.7.0.0 and `reflex-dom-core` to 0.9.0.0, which
+  require `ghcjs-dom` 0.10. Its bindings are regenerated from the current
+  web specifications, so code that uses `GHCJS.DOM` or `JSDOM` directly can
+  need changes. The
+  [list of changes](https://github.com/ghcjs/jsaddle-dom/blob/master/API-CHANGES-0.10.md)
+  has every difference.
+* `scrollTo`, `scrollBy`, `scroll` and `scrollIntoView` from `ghcjs-dom` 0.10
+  wait until the page has scrolled in browsers that return a promise for
+  them, such as Chrome. There they never return in an event handler installed
+  with `on`, so call them from another thread or use `onAsync`.
 * **Breaking:** the backend is served with WAI and Warp instead of Snap.
   Backend route handlers are WAI `Application`s. See the
   [migration guide](docs/migrating-to-v3.md).
