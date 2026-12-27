@@ -7,6 +7,7 @@ module Obelisk.Setup.Backend (main) where
 import Control.Monad (unless)
 import Distribution.Simple
 import Obelisk.Setup.Host (defaultHostLayout, hostPrepared, linkBackend)
+
 import Obelisk.Setup.Utils (findProjectRoot)
 
 main :: IO ()

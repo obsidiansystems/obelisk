@@ -1,12 +1,11 @@
 module Main (main) where
 
 import Data.List (stripPrefix)
+import Obelisk.Setup.Host
 import System.Directory (makeAbsolute)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import System.IO (hPutStrLn, stderr)
-
-import Obelisk.Setup.Host
 
 data Options = Options
   { optionProjectRoot :: Maybe FilePath

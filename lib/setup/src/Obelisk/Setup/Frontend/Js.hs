@@ -9,9 +9,6 @@ import Control.Concurrent.MVar
 import Control.Exception (SomeException, try)
 import Distribution.Simple
 import Distribution.Simple.LocalBuildInfo (withOptimization)
-import System.Exit (exitFailure)
-import System.IO (hPutStrLn, stderr)
-
 import Obelisk.Setup.Host
   ( FrontendTarget (FrontendJs)
   , assembleFrontend
@@ -23,6 +20,9 @@ import Obelisk.Setup.Host
   , linkFrontendAssets
   , optimisationFromCabal
   )
+import System.Exit (exitFailure)
+import System.IO (hPutStrLn, stderr)
+
 import Obelisk.Setup.Utils (findProjectRoot)
 
 main :: IO ()

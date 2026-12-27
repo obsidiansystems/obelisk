@@ -200,12 +200,12 @@ validateStaticModule = do
              , modulePath (cwd </> "..")
              ]
   found <- or <$> traverse doesFileExist candidates
-  unless found $
-    fail $
-      "[Setup] Required generated module Obelisk.Generated.Static not found "
-        <> "(looked in: "
-        <> intercalate ", " candidates
-        <> "). Run host preparation before the Sandstone build."
+  unless found
+    $ fail
+    $ "[Setup] Required generated module Obelisk.Generated.Static not found "
+      <> "(looked in: "
+      <> intercalate ", " candidates
+      <> "). Run host preparation before the Sandstone build."
 
 -- | Cross-compile one frontend target. The cross cabal receives the native
 -- optimization flags followed by @OBELISK_CROSS_CABAL_ARGS@.

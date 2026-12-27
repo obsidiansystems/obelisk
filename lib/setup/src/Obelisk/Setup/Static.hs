@@ -12,6 +12,7 @@ import Obelisk.Setup.Host
   , hostPrepared
   , runHostPlan
   )
+
 import Obelisk.Setup.Utils (findProjectRoot)
 
 main :: IO ()

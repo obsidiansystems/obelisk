@@ -55,8 +55,8 @@ import System.Process
   ( CreateProcess (..)
   , StdStream (..)
   , proc
-  , withCreateProcess
   , waitForProcess
+  , withCreateProcess
   )
 
 -- | This type names the cross frontend that the build plan selects.
@@ -123,7 +123,7 @@ backendPackage = mkPackageName "backend"
 -- | Derive the host preparation plan from the request's pruned component
 -- graph, root closure, and local source packages.
 hostPlanForRequest :: BuildUnitsRequest -> Either String HostPlan
-hostPlanForRequest request@BuildUnitsRequest{buildUnitsComponentPlan = componentPlan, buildUnitsRootNodes = rootNodes} = do
+hostPlanForRequest request@BuildUnitsRequest {buildUnitsComponentPlan = componentPlan, buildUnitsRootNodes = rootNodes} = do
   nodes <-
     maybe
       (Left "a root node of the request is not in its component plan")
@@ -131,8 +131,7 @@ hostPlanForRequest request@BuildUnitsRequest{buildUnitsComponentPlan = component
       (Graph.closure componentPlan rootNodes)
   let neededKeys =
         Set.fromList
-          ( mapMaybe plannedCanonicalKey nodes
-          )
+          (mapMaybe plannedCanonicalKey nodes)
   selected <- selectedLocalUnits neededKeys request
   let names = Set.fromList (map (packageName . elabPkgSourceId) selected)
       hasName name = Set.member name names
@@ -180,16 +179,16 @@ hostPlanForRequest request@BuildUnitsRequest{buildUnitsComponentPlan = component
 -- it builds. Pre-existing nodes are not source packages.
 plannedCanonicalKey :: ComponentPlanNode -> Maybe (PackageId, Maybe ComponentName)
 plannedCanonicalKey = \case
-  PlanPreExisting{} -> Nothing
+  PlanPreExisting {} -> Nothing
   PlanComponent planned -> case plannedComponentPackage planned of
     PlannedId pid -> Just (pid, Just (componentName (plannedComponent planned)))
-    PreExistingId{} -> Nothing
+    PreExistingId {} -> Nothing
   PlanWholePackage planned -> case plannedPackageId planned of
     PlannedId pid -> Just (pid, Nothing)
-    PreExistingId{} -> Nothing
+    PreExistingId {} -> Nothing
   PlanInstantiation planned -> case plannedInstantiationPackage planned of
     PlannedId pid -> Just (pid, Just (plannedInstantiationComponent planned))
-    PreExistingId{} -> Nothing
+    PreExistingId {} -> Nothing
 
 -- | Return the local source units that the root closure selects, in plan
 -- order.
@@ -197,7 +196,7 @@ selectedLocalUnits
   :: Set.Set (PackageId, Maybe ComponentName)
   -> BuildUnitsRequest
   -> Either String [ElaboratedConfiguredPackage]
-selectedLocalUnits neededKeys BuildUnitsRequest{buildUnitsPlan = installPlan} =
+selectedLocalUnits neededKeys BuildUnitsRequest {buildUnitsPlan = installPlan} =
   Right
     [ unit
     | planUnit <- InstallPlan.toList installPlan
@@ -275,10 +274,10 @@ runHostTool hostTool plan = do
           { cwd = Just projectRoot
           , env = Just hostEnvironment
           , std_in = Inherit
-          -- The host tool reports diagnostics on stderr. Redirect any
-          -- accidental stdout there so it can never corrupt the structured
-          -- answer that the real backend writes to our stdout.
-          , std_out = UseHandle stderr
+          , -- The host tool reports diagnostics on stderr. Redirect any
+            -- accidental stdout there so it can never corrupt the structured
+            -- answer that the real backend writes to our stdout.
+            std_out = UseHandle stderr
           , std_err = Inherit
           }
   result <- try $ withCreateProcess process $ \_ _ _ handle -> waitForProcess handle
